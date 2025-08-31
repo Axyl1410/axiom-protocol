@@ -1,98 +1,167 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+## Oracle Service – PIONÉ Bridge
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+The Oracle system acts as the "eyes and ears" of the Bridge: it listens to on-chain events from multiple Bridge deployments (source/target), stores data in MongoDB via Prisma, and provides endpoints for validators to check and approve actions (mint/release).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+### 1. Architecture Overview
 
-## Description
+Main flow:
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+1. Configure the list of Bridge deployments via environment variables (address, chainId, source/target, startBlock).
+2. On startup: backfill history (if `startBlock` is set), then attach live listeners.
+3. Every log goes through the pipeline: dedupe (ProcessedLog) → parse → save to the corresponding event model → update/create `Action` (if relevant) → link back to origin (depositId or burnId).
+4. Watchdog periodically updates `lastBlock` for monitoring purposes.
 
-## Project setup
+### 2. Tracked Events
+
+| Event                | Meaning                                | Prisma Model                        |
+| -------------------- | -------------------------------------- | ----------------------------------- |
+| Locked               | Lock token on source                   | LockedEvent                         |
+| BurnInitiated        | Burn wrapped token on target           | BurnInitiatedEvent                  |
+| MintExecuted         | Mint wrapped token (after MINT Action) | MintExecutedEvent                   |
+| ReleaseExecuted      | Release original token (after RELEASE) | ReleaseExecutedEvent                |
+| ActionProposed       | Propose action (MINT/RELEASE)          | ActionProposedEvent + Action        |
+| ActionApproved       | Signer approval                        | ActionApprovedEvent                 |
+| ActionExecuted       | Action completed                       | ActionExecutedEvent + update Action |
+| TimelockUpdated      | Change timelock duration               | TimelockUpdatedEvent                |
+| EmergencyPause       | Pause / Unpause                        | EmergencyPauseEvent                 |
+| WrappedTokenDeployed | Deploy bridge representation token     | WrappedTokenDeployedEvent           |
+| SignersUpdated       | Update signers + threshold             | SignersUpdatedEvent                 |
+
+### 3. Main Tables & Links
+
+| Model                            | Purpose                                                           |
+| -------------------------------- | ----------------------------------------------------------------- |
+| Action                           | Unified state (approvals, executed, originId, chain ids)          |
+| LockedEvent / BurnInitiatedEvent | Origin for Action (depositId / burnId)                            |
+| ProcessedLog                     | Dedupe by txHash:logIndex (avoid double-processing backfill/live) |
+| BridgeDeployment                 | Track each deployment (isSourceChain, lastBlock)                  |
+
+`expectedActionId`: Oracle precomputes actionId using the on-chain formula `keccak256("ACTION", type, originId)` (same as `BridgeIdLib.actionId`). Used to link when ActionProposed arrives after origin or vice versa.
+
+### 4. Linking Action ↔ Origin
+
+1. On Locked: create/update `LockedEvent` + compute `expectedActionId` (type=0) → if Action exists, link `originId` and source/targetChainId.
+2. On BurnInitiated: similar (type=1).
+3. On ActionProposed: create `Action` → lookup `LockedEvent`/`BurnInitiatedEvent` with `expectedActionId` = actionId to link if not already linked.
+
+### 5. Backfill
+
+- Split into chunks (default 1500 blocks) → scan each event topic → parse → save.
+- Progress recorded in `BridgeDeployment.lastBlock` for resume.
+- Use `ProcessedLog` to avoid double insert if overlapping.
+
+### 6. Dedupe & Reliability
+
+- Each log has a composite id `txHash:logIndex` → save to ProcessedLog before processing.
+- Live listener and backfill both use `handleParsedEvent`.
+- Retry/getLogsWithRetry (simple exponential) for RPC log fetch.
+- Watchdog (default 30s) updates latest lastBlock – helps dashboard health.
+
+### 7. Key Environment Variables
+
+| Variable                    | Description                      | Example                 |
+| --------------------------- | -------------------------------- | ----------------------- |
+| DATABASE_URL                | MongoDB URI                      | mongodb://...           |
+| BRIDGE_ADDRESSES            | List of Bridge addresses (comma) | 0xabc,0xdef             |
+| BRIDGE_CHAIN_IDS            | List of corresponding chainIds   | 11155111,84532          |
+| BRIDGE_IS_SOURCE            | 1 if source, 0 if target         | 1,0                     |
+| BRIDGE_START_BLOCKS         | Backfill start block (optional)  | 1234567,890123          |
+| RPC_URLS                    | RPC for each chain               | https://..1,https://..2 |
+| BACKFILL_BLOCK_CHUNK        | Backfill chunk size              | 1500                    |
+| ORACLE_WATCHDOG_INTERVAL_MS | Watchdog interval                | 30000                   |
+
+### 8. REST Endpoints
+
+Prefix: `/oracle`
+
+| Endpoint                               | Purpose                                          |
+| -------------------------------------- | ------------------------------------------------ |
+| GET /pending-actions?limit=50          | List of actions not yet executed                 |
+| GET /pending-actions/paged?skip=&take= | Paginated pending actions                        |
+| GET /actions/:id                       | Raw Action info                                  |
+| GET /actions/:id/full                  | Action + origin + approvals + execution + status |
+| GET /actions/:id/approvals             | List of approvals by time                        |
+| GET /deposits/:id                      | LockedEvent by depositId                         |
+| GET /burns/:id                         | BurnInitiatedEvent by burnId                     |
+| GET /signers/latest                    | Latest signers & threshold                       |
+| GET /stats                             | Pending/executed stats + signer set              |
+| GET /health                            | List of BridgeDeployment + lastBlock             |
+
+`status` in `/actions/:id/full`:
+
+- PENDING: not enough approvals or timelock not passed.
+- READY: enough approvals (off-chain check, not yet executed).
+- EXECUTED: ActionExecuted event received.
+
+### 9. Validator Proposal & Verification Flow
+
+1. Oracle receives `Locked` (source) or `BurnInitiated` (target) → creates origin.
+2. Signer calls on-chain `proposeMint` or `proposeRelease` → ActionProposed.
+3. Oracle updates Action, links origin, shows in `/pending-actions`.
+4. Signers fetch details at `/actions/:id/full`, check origin data (amount, token, chainId) and current approvals.
+5. Call on-chain `approveAction` → `ActionApproved` event → Oracle updates.
+6. When enough approvals + timelock, signer calls `executeAction` → `ActionExecuted` → status updated.
+
+### 10. Local Run
 
 ```bash
-$ pnpm install
+pnpm install
+pnpm prisma generate # if schema changed
+pnpm run start:dev
 ```
 
-## Compile and run the project
+Set up `.env` accordingly (at least: `DATABASE_URL`, all BRIDGE\_\* and RPC_URLS).
 
-```bash
-# development
-$ pnpm run start
+### 11. Future Extensions
 
-# watch mode
-$ pnpm run start:dev
+- Circuit breaker for repeated RPC errors.
+- Metrics / Prometheus exporter (latency from block timestamp → now).
+- WebSocket RPC fallback to HTTP on disconnect.
+- Add filter query (by token, by chain) for actions.
 
-# production mode
-$ pnpm run start:prod
-```
+### 12. Maintenance
 
-## Run tests
+- When adding new events: update ABI in `oracle.service.ts`, add Prisma model if needed, regenerate client.
+- With `ProcessedLog`, backfill re-run is safe (idempotent).
 
-```bash
-# unit tests
-$ pnpm run test
+### 13. OpenAPI (Swagger) Documentation
 
-# e2e tests
-$ pnpm run test:e2e
+The Oracle service can expose OpenAPI (Swagger) documentation for all REST endpoints, making it easy to explore and test the API from your browser.
 
-# test coverage
-$ pnpm run test:cov
-```
+**How to enable:**
 
-## Deployment
+1. Ensure the NestJS Swagger module is installed:
+   ```bash
+   pnpm add @nestjs/swagger swagger-ui-express
+   ```
+2. In your main bootstrap file (usually `main.ts`), add the following:
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+   ```typescript
+   import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+   // ...existing code...
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
+   const config = new DocumentBuilder()
+     .setTitle('Oracle API')
+     .setDescription('PIONÉ Bridge Oracle REST API')
+     .setVersion('1.0')
+     .build();
+   const document = SwaggerModule.createDocument(app, config);
+   SwaggerModule.setup('api', app, document);
+   ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+3. Start the Oracle service as usual:
+   ```bash
+   pnpm run start:dev
+   ```
+4. Open your browser and visit: [http://localhost:3000/api](http://localhost:3000/api)
 
-## Resources
+You will see the interactive OpenAPI (Swagger UI) documentation for all endpoints under `/oracle`.
 
-Check out a few resources that may come in handy when working with NestJS:
+---
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Oracle only reads data; does not sign transactions. Validators should verify origin values (amount/token/chain) before approving. Consider cross-checking with multiple RPC providers to avoid fake data.
 
-## Support
+---
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Oracle Service is ready to help validators monitor and coordinate Cross-chain Bridge operations transparently.

@@ -1,0 +1,840 @@
+/* eslint-disable */
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ActionType } from '@prisma/client';
+import { ethers } from 'ethers';
+import { PrismaService } from '../prisma.service';
+
+// ABI subset
+const ABI = [
+  'event Locked(bytes32 depositId,address token,address from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
+  'event BurnInitiated(bytes32 burnId,address wrappedToken,address from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
+  'event MintExecuted(bytes32 depositId,address token,address to,uint256 amount)',
+  'event ReleaseExecuted(bytes32 burnId,address token,address to,uint256 amount)',
+  'event ActionProposed(bytes32 actionId,uint8 actionType,address token,address to,uint256 amount)',
+  'event ActionApproved(bytes32 actionId,address signer,uint256 approvals,uint256 threshold)',
+  'event ActionExecuted(bytes32 actionId)',
+  'event TimelockUpdated(uint256 seconds_)',
+  'event EmergencyPause(bool paused)',
+  'event WrappedTokenDeployed(address originalToken,address wrappedToken,string name,string symbol,uint8 decimals)',
+  'event SignersUpdated(address[] signers,uint256 threshold)',
+];
+
+interface BridgeConfig {
+  address: string;
+  chainId: number;
+  isSourceChain: boolean;
+  rpcUrl: string;
+  startBlock?: number;
+}
+
+@Injectable()
+export class OracleService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(OracleService.name);
+  private providers: Record<string, ethers.JsonRpcProvider> = {};
+  private contracts: BridgeConfig[] = [];
+  private stopped = false;
+  private watchdogInterval?: NodeJS.Timeout;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    // Load bridge configs from env (comma-separated lists)
+    // BRIDGE_ADDRESSES=0x..,0x.. BRIDGE_CHAIN_IDS=1,137 BRIDGE_IS_SOURCE=1,0 RPC_URLS=url1,url2
+    const addresses = (process.env.BRIDGE_ADDRESSES || '')
+      .split(',')
+      .filter(Boolean);
+    const chainIds = (process.env.BRIDGE_CHAIN_IDS || '')
+      .split(',')
+      .map(Number);
+    const sourceFlags = (process.env.BRIDGE_IS_SOURCE || '')
+      .split(',')
+      .map((v) => v === '1');
+    const rpcUrls = (process.env.RPC_URLS || '').split(',').filter(Boolean);
+    const startBlocks = (process.env.BRIDGE_START_BLOCKS || '')
+      .split(',')
+      .map((v) => Number(v) || undefined);
+    if (!addresses.length) {
+      this.logger.warn('No bridge addresses configured. Set BRIDGE_ADDRESSES.');
+      return;
+    }
+    for (let i = 0; i < addresses.length; i++) {
+      const cfg: BridgeConfig = {
+        address: addresses[i].trim(),
+        chainId: chainIds[i] ?? 0,
+        isSourceChain: sourceFlags[i] ?? false,
+        rpcUrl: rpcUrls[i] ?? (process.env.RPC_URL || ''),
+        startBlock: startBlocks[i],
+      };
+      if (!cfg.rpcUrl) {
+        this.logger.error(`Missing RPC URL for bridge index ${i}`);
+        continue;
+      }
+      this.contracts.push(cfg);
+    }
+    await this.initListeners();
+    // start watchdog to refresh lastBlock & health
+    const intervalMs = Number(process.env.ORACLE_WATCHDOG_INTERVAL_MS || 30000);
+    this.watchdogInterval = setInterval(
+      () =>
+        this.watchdogTick().catch((err) =>
+          this.logger.error('watchdog', err as any),
+        ),
+      intervalMs,
+    ).unref();
+  }
+
+  onModuleDestroy() {
+    this.stopped = true;
+    Object.values(this.providers).forEach((p) => p.destroy?.());
+    if (this.watchdogInterval) clearInterval(this.watchdogInterval);
+  }
+
+  private providerKey(cfg: BridgeConfig) {
+    return `${cfg.chainId}:${cfg.rpcUrl}`;
+  }
+
+  private getProvider(cfg: BridgeConfig) {
+    const key = this.providerKey(cfg);
+    if (!this.providers[key]) {
+      this.providers[key] = new ethers.JsonRpcProvider(cfg.rpcUrl);
+    }
+    return this.providers[key];
+  }
+
+  private async initListeners() {
+    for (const cfg of this.contracts) {
+      try {
+        await this.prisma.bridgeDeployment.upsert({
+          where: {
+            bridgeAddress_chainId: {
+              bridgeAddress: cfg.address.toLowerCase(),
+              chainId: cfg.chainId,
+            },
+          },
+          update: {},
+          create: {
+            id: `${cfg.address.toLowerCase()}:${cfg.chainId}`,
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            isSourceChain: cfg.isSourceChain,
+          },
+        });
+        if (cfg.startBlock !== undefined) {
+          await this.backfillContract(cfg);
+        }
+        await this.attachLive(cfg);
+      } catch (e) {
+        this.logger.error(`Init listener failed for ${cfg.address}`, e as any);
+      }
+    }
+  }
+
+  // Backfill historical events from startBlock to latest
+  private async backfillContract(cfg: BridgeConfig) {
+    try {
+      const deployment = await this.prisma.bridgeDeployment.findUnique({
+        where: {
+          bridgeAddress_chainId: {
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+          },
+        },
+      });
+      const provider = this.getProvider(cfg);
+      const latest = await provider.getBlockNumber();
+      const fromBase = deployment?.lastBlock
+        ? deployment.lastBlock + 1
+        : cfg.startBlock!;
+      if (fromBase > latest) return;
+      const iface = new ethers.Interface(ABI);
+      const chunk = Number(process.env.BACKFILL_BLOCK_CHUNK || 1500);
+      this.logger.log(
+        `Backfill ${cfg.address} chain ${cfg.chainId} from ${fromBase} -> ${latest}`,
+      );
+      for (let from = fromBase; from <= latest; from += chunk + 1) {
+        const to = Math.min(from + chunk, latest);
+        for (const frag of ABI) {
+          const sigName = frag.split('(')[0].split(' ').pop() as string;
+          const ev = iface.getEvent(sigName);
+          if (!ev) continue;
+          const topic = ev.topicHash;
+          try {
+            const logs = await this.getLogsWithRetry(provider, {
+              address: cfg.address,
+              fromBlock: from,
+              toBlock: to,
+              topics: [topic],
+            });
+            for (const log of logs) {
+              try {
+                const parsed = iface.parseLog(log);
+                if (!parsed) continue;
+                await this.handleParsedEvent(
+                  cfg,
+                  parsed.name,
+                  parsed.args,
+                  log,
+                );
+              } catch (err) {
+                this.logger.error('Backfill single log failed', err as any);
+              }
+            }
+          } catch (err) {
+            this.logger.error(
+              `Backfill query failed blocks ${from}-${to}`,
+              err as any,
+            );
+          }
+        }
+        await this.prisma.bridgeDeployment.update({
+          where: {
+            bridgeAddress_chainId: {
+              bridgeAddress: cfg.address.toLowerCase(),
+              chainId: cfg.chainId,
+            },
+          },
+          data: { lastBlock: to },
+        });
+      }
+    } catch (e) {
+      this.logger.error('Backfill failed', e as any);
+    }
+  }
+
+  private async getLogsWithRetry(
+    provider: ethers.JsonRpcProvider,
+    filter: any,
+    retries = 3,
+    delayMs = 1000,
+  ): Promise<ethers.Log[]> {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await provider.getLogs(filter);
+      } catch (e) {
+        if (attempt === retries) throw e;
+        await new Promise((r) => setTimeout(r, delayMs * (attempt + 1)));
+      }
+    }
+    return [];
+  }
+
+  // Compute deterministic actionId off-chain replicating BridgeIdLib.actionId(uint8,bytes32)
+  private computeActionId(t: number, originId: string): string {
+    try {
+      const prefix = ethers.id('ACTION'); // bytes32
+      // solidityPacked with types bytes32,uint8,bytes32
+      return ethers.keccak256(
+        ethers.solidityPacked(
+          ['bytes32', 'uint8', 'bytes32'],
+          [prefix, t, originId],
+        ),
+      );
+    } catch {
+      return '';
+    }
+  }
+
+  private async handleParsedEvent(
+    cfg: BridgeConfig,
+    name: string,
+    args: any,
+    log: ethers.Log,
+  ) {
+    // Create a pseudo evt object to reuse store logic
+    // Dedup: skip if this txHash:logIndex already processed
+    const compositeId = `${log.transactionHash}:${log.index}`;
+    // @ts-ignore (model added recently, ensure prisma generate ran)
+    const exists = await this.prisma.processedLog
+      .findUnique({ where: { id: compositeId } })
+      .catch(() => undefined);
+    if (exists) return; // already handled
+    const evt = {
+      blockNumber: log.blockNumber,
+      transactionHash: log.transactionHash,
+      logIndex: log.index,
+    } as any;
+    try {
+      // @ts-ignore
+      await this.prisma.processedLog.create({
+        data: {
+          id: compositeId,
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          txHash: log.transactionHash,
+          logIndex: log.index,
+          blockNumber: log.blockNumber,
+        },
+      });
+    } catch {}
+    switch (name) {
+      case 'Locked':
+        return this.storeLocked(cfg, args, evt);
+      case 'BurnInitiated':
+        return this.storeBurnInitiated(cfg, args, evt);
+      case 'MintExecuted':
+        return this.storeMintExecuted(cfg, args, evt);
+      case 'ReleaseExecuted':
+        return this.storeReleaseExecuted(cfg, args, evt);
+      case 'ActionProposed':
+        return this.storeActionProposed(cfg, args, evt);
+      case 'ActionApproved':
+        return this.storeActionApproved(cfg, args, evt);
+      case 'ActionExecuted':
+        return this.storeActionExecuted(cfg, args, evt);
+      case 'TimelockUpdated':
+        return this.storeTimelockUpdated(cfg, args, evt);
+      case 'EmergencyPause':
+        return this.storeEmergencyPause(cfg, args, evt);
+      case 'WrappedTokenDeployed':
+        return this.storeWrappedTokenDeployed(cfg, args, evt);
+      case 'SignersUpdated':
+        return this.storeSignersUpdated(cfg, args, evt);
+      default:
+        return;
+    }
+  }
+
+  private async attachLive(cfg: BridgeConfig) {
+    const provider = this.getProvider(cfg);
+    const contract = new ethers.Contract(cfg.address, ABI, provider);
+    const handler = async (eventName: string, args: any[]) => {
+      const evt = args[args.length - 1];
+      await this.handleParsedEvent(cfg, eventName, args, evt);
+      // update lastBlock optimistically
+      if (evt?.blockNumber !== undefined) {
+        try {
+          await this.prisma.bridgeDeployment.update({
+            where: {
+              bridgeAddress_chainId: {
+                bridgeAddress: cfg.address.toLowerCase(),
+                chainId: cfg.chainId,
+              },
+            },
+            data: { lastBlock: evt.blockNumber },
+          });
+        } catch {}
+      }
+    };
+    contract.on('Locked', (...a) => handler('Locked', a));
+    contract.on('BurnInitiated', (...a) => handler('BurnInitiated', a));
+    contract.on('MintExecuted', (...a) => handler('MintExecuted', a));
+    contract.on('ReleaseExecuted', (...a) => handler('ReleaseExecuted', a));
+    contract.on('ActionProposed', (...a) => handler('ActionProposed', a));
+    contract.on('ActionApproved', (...a) => handler('ActionApproved', a));
+    contract.on('ActionExecuted', (...a) => handler('ActionExecuted', a));
+    contract.on('TimelockUpdated', (...a) => handler('TimelockUpdated', a));
+    contract.on('EmergencyPause', (...a) => handler('EmergencyPause', a));
+    contract.on('WrappedTokenDeployed', (...a) =>
+      handler('WrappedTokenDeployed', a),
+    );
+    contract.on('SignersUpdated', (...a) => handler('SignersUpdated', a));
+  }
+
+  // Store helpers (shared by live and backfill)
+  private async storeLocked(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [depositId, token, from, to, amount, sourceChainId, targetChainId] =
+        args;
+      // Derive expected actionId for MINT action (actionType=0)
+      const expectedActionId = this.computeActionId(0, String(depositId));
+      await this.prisma.lockedEvent.upsert({
+        where: { depositId: String(depositId) },
+        update: {},
+        create: {
+          id: String(depositId),
+          depositId: String(depositId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          token: String(token),
+          from: String(from),
+          to: String(to),
+          amount: String(amount),
+          sourceChainId: Number(sourceChainId),
+          targetChainId: Number(targetChainId),
+          expectedActionId,
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: new Date(),
+        } as any,
+      });
+      // Attempt to update related Action if proposed after we processed this origin
+      if (expectedActionId) {
+        await this.linkOriginToAction(expectedActionId, String(depositId));
+      }
+    } catch (e) {
+      this.logger.error('Locked store failed', e as any);
+    }
+  }
+  private async storeBurnInitiated(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [
+        burnId,
+        wrappedToken,
+        from,
+        to,
+        amount,
+        sourceChainId,
+        targetChainId,
+      ] = args;
+      // Derive expected actionId for RELEASE action (actionType=1)
+      const expectedActionId = this.computeActionId(1, String(burnId));
+      await this.prisma.burnInitiatedEvent.upsert({
+        where: { burnId: String(burnId) },
+        update: {},
+        create: {
+          id: String(burnId),
+          burnId: String(burnId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          wrappedToken: String(wrappedToken),
+          from: String(from),
+          to: String(to),
+          amount: String(amount),
+          sourceChainId: Number(sourceChainId),
+          targetChainId: Number(targetChainId),
+          expectedActionId,
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: new Date(),
+        } as any,
+      });
+      if (expectedActionId) {
+        await this.linkOriginToAction(expectedActionId, String(burnId));
+      }
+    } catch (e) {
+      this.logger.error('BurnInitiated store failed', e as any);
+    }
+  }
+  private async storeMintExecuted(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [depositId, token, to, amount] = args;
+      await this.prisma.mintExecutedEvent.upsert({
+        where: { depositId: String(depositId) },
+        update: {},
+        create: {
+          id: String(depositId),
+          depositId: String(depositId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          token: String(token),
+          to: String(to),
+          amount: String(amount),
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: new Date(),
+        } as any,
+      });
+    } catch (e) {
+      this.logger.error('MintExecuted store failed', e as any);
+    }
+  }
+  private async storeReleaseExecuted(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [burnId, token, to, amount] = args;
+      await this.prisma.releaseExecutedEvent.upsert({
+        where: { burnId: String(burnId) },
+        update: {},
+        create: {
+          id: String(burnId),
+          burnId: String(burnId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          token: String(token),
+          to: String(to),
+          amount: String(amount),
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: new Date(),
+        } as any,
+      });
+    } catch (e) {
+      this.logger.error('ReleaseExecuted store failed', e as any);
+    }
+  }
+  private async storeActionProposed(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [actionId, actionType, token, to, amount] = args;
+      const createdAt = new Date();
+      await this.prisma.actionProposedEvent.upsert({
+        where: { actionId: String(actionId) },
+        update: {},
+        create: {
+          id: String(actionId),
+          actionId: String(actionId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          actionType:
+            Number(actionType) === 0 ? ActionType.MINT : ActionType.RELEASE,
+          token: String(token),
+          to: String(to),
+          amount: String(amount),
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: createdAt,
+        } as any,
+      });
+      await this.prisma.action.upsert({
+        where: { actionId: String(actionId) },
+        update: {},
+        create: {
+          id: String(actionId),
+          actionId: String(actionId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          actionType:
+            Number(actionType) === 0 ? ActionType.MINT : ActionType.RELEASE,
+          token: String(token),
+          to: String(to),
+          amount: String(amount),
+          sourceChainId: 0,
+          targetChainId: 0,
+          createdAt,
+        },
+      });
+      // Try linking this action to an origin event if its expectedActionId matches
+      await this.reverseLinkAction(String(actionId));
+    } catch (e) {
+      this.logger.error('ActionProposed store failed', e as any);
+    }
+  }
+  private async storeActionApproved(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [actionId, signer, approvals, threshold] = args;
+      const approvalId = `${String(actionId)}:${String(signer)}:${evt?.transactionHash || ''}`;
+      await this.prisma.actionApprovedEvent
+        .create({
+          data: {
+            id: approvalId,
+            actionId: String(actionId),
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            signer: String(signer),
+            approvals: Number(approvals),
+            threshold: Number(threshold),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined); // ignore duplicates
+      await this.prisma.action
+        .update({
+          where: { actionId: String(actionId) },
+          data: { approvals: Number(approvals), threshold: Number(threshold) },
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('ActionApproved store failed', e as any);
+    }
+  }
+
+  // Attempt to link an origin deposit/burn to an existing action
+  private async linkOriginToAction(expectedActionId: string, originId: string) {
+    try {
+      const action = await this.prisma.action.findUnique({
+        where: { actionId: expectedActionId },
+      });
+      if (!action) return;
+      // Fill originId and attempt to update chain ids if we can infer from origin event
+      let sourceChainId: number | undefined;
+      let targetChainId: number | undefined;
+      const lock = await this.prisma.lockedEvent.findUnique({
+        where: { depositId: originId },
+      });
+      if (lock) {
+        sourceChainId = lock.sourceChainId;
+        targetChainId = lock.targetChainId;
+      }
+      const burn = await this.prisma.burnInitiatedEvent.findUnique({
+        where: { burnId: originId },
+      });
+      if (burn) {
+        sourceChainId = burn.sourceChainId;
+        targetChainId = burn.targetChainId;
+      }
+      await this.prisma.action.update({
+        where: { actionId: expectedActionId },
+        data: {
+          originId,
+          ...(sourceChainId !== undefined ? { sourceChainId } : {}),
+          ...(targetChainId !== undefined ? { targetChainId } : {}),
+        },
+      });
+    } catch (e) {
+      this.logger.error('linkOriginToAction failed', e as any);
+    }
+  }
+
+  // When an action arrives, see if any origins predict this actionId and link
+  private async reverseLinkAction(actionId: string) {
+    try {
+      // search both locked and burn initiated events where expectedActionId == actionId
+      const [lock, burn] = await Promise.all([
+        this.prisma.lockedEvent.findFirst({
+          where: { expectedActionId: actionId },
+        }),
+        this.prisma.burnInitiatedEvent.findFirst({
+          where: { expectedActionId: actionId },
+        }),
+      ]);
+      const origin = lock?.depositId || burn?.burnId;
+      if (!origin) return;
+      const sourceChainId = lock?.sourceChainId ?? burn?.sourceChainId;
+      const targetChainId = lock?.targetChainId ?? burn?.targetChainId;
+      await this.prisma.action.update({
+        where: { actionId },
+        data: {
+          originId: origin,
+          ...(sourceChainId !== undefined ? { sourceChainId } : {}),
+          ...(targetChainId !== undefined ? { targetChainId } : {}),
+        },
+      });
+    } catch (e) {
+      this.logger.error('reverseLinkAction failed', e as any);
+    }
+  }
+  private async storeActionExecuted(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [actionId] = args;
+      await this.prisma.actionExecutedEvent.upsert({
+        where: { actionId: String(actionId) },
+        update: {},
+        create: {
+          id: String(actionId),
+          actionId: String(actionId),
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          blockNumber: evt?.blockNumber,
+          txHash: evt?.transactionHash,
+          logIndex: evt?.logIndex,
+          timestamp: new Date(),
+        } as any,
+      });
+      await this.prisma.action
+        .update({
+          where: { actionId: String(actionId) },
+          data: { executed: true, executedAt: new Date() },
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('ActionExecuted store failed', e as any);
+    }
+  }
+  private async storeTimelockUpdated(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [seconds] = args;
+      await this.prisma.timelockUpdatedEvent
+        .create({
+          data: {
+            id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            seconds: Number(seconds),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('TimelockUpdated store failed', e as any);
+    }
+  }
+  private async storeEmergencyPause(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [paused] = args;
+      await this.prisma.emergencyPauseEvent
+        .create({
+          data: {
+            id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            paused: Boolean(paused),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('EmergencyPause store failed', e as any);
+    }
+  }
+  private async storeWrappedTokenDeployed(
+    cfg: BridgeConfig,
+    args: any,
+    evt: any,
+  ) {
+    try {
+      const [originalToken, wrappedToken, name, symbol, decimals] = args;
+      await this.prisma.wrappedTokenDeployedEvent
+        .create({
+          data: {
+            id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            originalToken: String(originalToken),
+            wrappedToken: String(wrappedToken),
+            name: String(name),
+            symbol: String(symbol),
+            decimals: Number(decimals),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('WrappedTokenDeployed store failed', e as any);
+    }
+  }
+  private async storeSignersUpdated(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [signers, threshold] = args;
+      await this.prisma.signersUpdatedEvent
+        .create({
+          data: {
+            id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+            signers: (signers || []).map((s: any) => String(s).toLowerCase()),
+            threshold: Number(threshold),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('SignersUpdated store failed', e as any);
+    }
+  }
+
+  async pendingActions(limit = 50) {
+    return this.prisma.action.findMany({
+      where: { executed: false },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  async pendingActionsPaged(skip = 0, take = 50) {
+    return this.prisma.action.findMany({
+      where: { executed: false },
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take,
+    });
+  }
+
+  async health() {
+    const deployments = await this.prisma.bridgeDeployment.findMany();
+    return { deployments, count: deployments.length };
+  }
+
+  async getAction(id: string) {
+    return this.prisma.action.findUnique({ where: { actionId: id } });
+  }
+  async getApprovals(id: string) {
+    return this.prisma.actionApprovedEvent.findMany({
+      where: { actionId: id },
+      orderBy: { timestamp: 'asc' },
+    });
+  }
+  async getDeposit(id: string) {
+    return this.prisma.lockedEvent.findUnique({ where: { depositId: id } });
+  }
+  async getBurn(id: string) {
+    return this.prisma.burnInitiatedEvent.findUnique({ where: { burnId: id } });
+  }
+  async stats() {
+    const [pending, executed] = await Promise.all([
+      this.prisma.action.count({ where: { executed: false } }),
+      this.prisma.action.count({ where: { executed: true } }),
+    ]);
+    const latestSigners = await this.prisma.signersUpdatedEvent.findMany({
+      orderBy: { blockNumber: 'desc' },
+      take: 1,
+    });
+    return {
+      pendingActions: pending,
+      executedActions: executed,
+      currentSigners: latestSigners[0]?.signers,
+      threshold: latestSigners[0]?.threshold,
+    };
+  }
+
+  async getFullAction(id: string) {
+    const action = await this.prisma.action.findUnique({
+      where: { actionId: id },
+    });
+    if (!action) return null;
+    let origin: any = null;
+    if (action.originId) {
+      origin =
+        (await this.prisma.lockedEvent.findUnique({
+          where: { depositId: action.originId },
+        })) ||
+        (await this.prisma.burnInitiatedEvent.findUnique({
+          where: { burnId: action.originId },
+        }));
+    } else {
+      // try reverse expectedActionId match if not linked yet
+      origin =
+        (await this.prisma.lockedEvent.findFirst({
+          where: { expectedActionId: id },
+        })) ||
+        (await this.prisma.burnInitiatedEvent.findFirst({
+          where: { expectedActionId: id },
+        }));
+    }
+    const approvals = await this.prisma.actionApprovedEvent.findMany({
+      where: { actionId: id },
+      orderBy: { timestamp: 'asc' },
+    });
+    const execution = await this.prisma.actionExecutedEvent.findUnique({
+      where: { actionId: id },
+    });
+    const status = action.executed
+      ? 'EXECUTED'
+      : action.approvals >= (action.threshold || Number.MAX_SAFE_INTEGER)
+        ? 'READY'
+        : 'PENDING';
+    return { action, origin, approvals, execution, status };
+  }
+
+  private async watchdogTick() {
+    for (const cfg of this.contracts) {
+      try {
+        const provider = this.getProvider(cfg);
+        const latest = await provider.getBlockNumber();
+        await this.prisma.bridgeDeployment.update({
+          where: {
+            bridgeAddress_chainId: {
+              bridgeAddress: cfg.address.toLowerCase(),
+              chainId: cfg.chainId,
+            },
+          },
+          data: { lastBlock: latest },
+        });
+      } catch (e) {
+        this.logger.error('watchdogTick item', e as any);
+      }
+    }
+  }
+}

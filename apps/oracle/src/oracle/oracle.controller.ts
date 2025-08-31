@@ -1,0 +1,65 @@
+import { Controller, Get, Param, Query } from '@nestjs/common';
+import { OracleService } from './oracle.service';
+
+@Controller('oracle')
+export class OracleController {
+  constructor(private readonly oracle: OracleService) {}
+
+  @Get('pending-actions')
+  pending(@Query('limit') limit?: string) {
+    return this.oracle.pendingActions(limit ? Number(limit) : 50);
+  }
+
+  @Get('pending-actions/paged')
+  pendingPaged(@Query('skip') skip?: string, @Query('take') take?: string) {
+    return this.oracle.pendingActionsPaged(
+      skip ? Number(skip) : 0,
+      take ? Number(take) : 50,
+    );
+  }
+
+  @Get('health')
+  health() {
+    return this.oracle.health();
+  }
+
+  @Get('actions/:id')
+  action(@Param('id') id: string) {
+    return this.oracle.getAction(id);
+  }
+
+  @Get('actions/:id/full')
+  actionFull(@Param('id') id: string) {
+    return this.oracle.getFullAction(id);
+  }
+
+  @Get('actions/:id/approvals')
+  approvals(@Param('id') id: string) {
+    return this.oracle.getApprovals(id);
+  }
+
+  @Get('deposits/:id')
+  deposit(@Param('id') id: string) {
+    return this.oracle.getDeposit(id);
+  }
+
+  @Get('burns/:id')
+  burn(@Param('id') id: string) {
+    return this.oracle.getBurn(id);
+  }
+
+  @Get('stats')
+  stats() {
+    return this.oracle.stats();
+  }
+
+  @Get('signers/latest')
+  async latestSigners() {
+    return await this.oracle
+      .stats()
+      .then((s: { currentSigners: string[]; threshold: number }) => ({
+        signers: s.currentSigners,
+        threshold: s.threshold,
+      }));
+  }
+}
