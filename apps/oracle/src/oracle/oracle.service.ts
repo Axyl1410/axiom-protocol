@@ -18,6 +18,7 @@ const ABI = [
   'event ActionProposed(bytes32 actionId,uint8 actionType,address token,address to,uint256 amount)',
   'event ActionApproved(bytes32 actionId,address signer,uint256 approvals,uint256 threshold)',
   'event ActionExecuted(bytes32 actionId)',
+  'event ActionCanceled(bytes32 actionId,address caller)',
   'event TimelockUpdated(uint256 seconds_)',
   'event EmergencyPause(bool paused)',
   'event WrappedTokenDeployed(address originalToken,address wrappedToken,string name,string symbol,uint8 decimals)',
@@ -258,7 +259,6 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     // Create a pseudo evt object to reuse store logic
     // Dedup: skip if this txHash:logIndex already processed
     const compositeId = `${log.transactionHash}:${log.index}`;
-    // @ts-ignore (model added recently, ensure prisma generate ran)
     const exists = await this.prisma.processedLog
       .findUnique({ where: { id: compositeId } })
       .catch(() => undefined);
@@ -269,7 +269,6 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       logIndex: log.index,
     } as any;
     try {
-      // @ts-ignore
       await this.prisma.processedLog.create({
         data: {
           id: compositeId,
@@ -296,6 +295,8 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         return this.storeActionApproved(cfg, args, evt);
       case 'ActionExecuted':
         return this.storeActionExecuted(cfg, args, evt);
+      case 'ActionCanceled':
+        return this.storeActionCanceled(cfg, args, evt);
       case 'TimelockUpdated':
         return this.storeTimelockUpdated(cfg, args, evt);
       case 'EmergencyPause':
@@ -337,6 +338,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     contract.on('ActionProposed', (...a) => handler('ActionProposed', a));
     contract.on('ActionApproved', (...a) => handler('ActionApproved', a));
     contract.on('ActionExecuted', (...a) => handler('ActionExecuted', a));
+    contract.on('ActionCanceled', (...a) => handler('ActionCanceled', a));
     contract.on('TimelockUpdated', (...a) => handler('TimelockUpdated', a));
     contract.on('EmergencyPause', (...a) => handler('EmergencyPause', a));
     contract.on('WrappedTokenDeployed', (...a) =>
@@ -649,6 +651,37 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       this.logger.error('ActionExecuted store failed', e as any);
     }
   }
+  private async storeActionCanceled(cfg: BridgeConfig, args: any, evt: any) {
+    try {
+      const [actionIdRaw, caller] = args;
+      const actionId = this.lc(actionIdRaw);
+      await this.prisma.actionCanceledEvent
+        .upsert({
+          where: { actionId },
+          update: {},
+          create: {
+            id: actionId,
+            actionId,
+            bridgeAddress: this.lc(cfg.address),
+            chainId: cfg.chainId,
+            caller: this.lc(caller),
+            blockNumber: evt?.blockNumber,
+            txHash: evt?.transactionHash,
+            logIndex: evt?.logIndex,
+            timestamp: new Date(),
+          } as any,
+        })
+        .catch(() => undefined);
+      await this.prisma.action
+        .update({
+          where: { actionId },
+          data: { canceled: true, canceledAt: new Date() },
+        })
+        .catch(() => undefined);
+    } catch (e) {
+      this.logger.error('ActionCanceled store failed', e as any);
+    }
+  }
   private async storeTimelockUpdated(cfg: BridgeConfig, args: any, evt: any) {
     try {
       const [seconds] = args;
@@ -745,7 +778,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
 
   async pendingActions(limit = 50) {
     return this.prisma.action.findMany({
-      where: { executed: false },
+      where: { executed: false, canceled: false },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
@@ -753,7 +786,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
 
   async pendingActionsPaged(skip = 0, take = 50) {
     return this.prisma.action.findMany({
-      where: { executed: false },
+      where: { executed: false, canceled: false },
       orderBy: { createdAt: 'desc' },
       skip,
       take,
@@ -789,9 +822,13 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   }
 
   async stats() {
-    const [pending, executed] = await Promise.all([
-      this.prisma.action.count({ where: { executed: false } }),
+    const [pending, executed, canceled] = await Promise.all([
+      // pending excludes canceled & executed
+      this.prisma.action.count({
+        where: { executed: false, canceled: false } as any,
+      }),
       this.prisma.action.count({ where: { executed: true } }),
+      this.prisma.action.count({ where: { canceled: true } as any }),
     ]);
     const latestSigners = await this.prisma.signersUpdatedEvent.findMany({
       orderBy: { blockNumber: 'desc' },
@@ -800,6 +837,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     return {
       pendingActions: pending,
       executedActions: executed,
+      canceledActions: canceled,
       currentSigners: latestSigners[0]?.signers,
       threshold: latestSigners[0]?.threshold,
     };
@@ -836,11 +874,14 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     const execution = await this.prisma.actionExecutedEvent.findUnique({
       where: { actionId: actionIdLc },
     });
+    const canceled = (action as any).canceled === true;
     const status = action.executed
       ? 'EXECUTED'
-      : action.approvals >= (action.threshold || Number.MAX_SAFE_INTEGER)
-        ? 'READY'
-        : 'PENDING';
+      : canceled
+        ? 'CANCELED'
+        : action.approvals >= (action.threshold || Number.MAX_SAFE_INTEGER)
+          ? 'READY'
+          : 'PENDING';
     return { action, origin, approvals, execution, status };
   }
 
