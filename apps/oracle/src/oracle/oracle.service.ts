@@ -42,6 +42,15 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  // ---------------- Helper Normalizers ----------------
+  private lc(v: any): string {
+    if (v === null || v === undefined) return '';
+    return String(v).toLowerCase();
+  }
+  private lcArr(arr: any[]): string[] {
+    return (arr || []).map((x) => this.lc(x));
+  }
+
   async onModuleInit() {
     // Load bridge configs from env (comma-separated lists)
     // BRIDGE_ADDRESSES=0x..,0x.. BRIDGE_CHAIN_IDS=1,137 BRIDGE_IS_SOURCE=1,0 RPC_URLS=url1,url2
@@ -228,12 +237,13 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     try {
       const prefix = ethers.id('ACTION'); // bytes32
       // solidityPacked with types bytes32,uint8,bytes32
-      return ethers.keccak256(
+      const id = ethers.keccak256(
         ethers.solidityPacked(
           ['bytes32', 'uint8', 'bytes32'],
           [prefix, t, originId],
         ),
       );
+      return id.toLowerCase();
     } catch {
       return '';
     }
@@ -341,18 +351,19 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       const [depositId, token, from, to, amount, sourceChainId, targetChainId] =
         args;
       // Derive expected actionId for MINT action (actionType=0)
-      const expectedActionId = this.computeActionId(0, String(depositId));
+      const depositIdLc = this.lc(depositId);
+      const expectedActionId = this.computeActionId(0, depositIdLc);
       await this.prisma.lockedEvent.upsert({
-        where: { depositId: String(depositId) },
+        where: { depositId: depositIdLc },
         update: {},
         create: {
-          id: String(depositId),
-          depositId: String(depositId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: depositIdLc,
+          depositId: depositIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
-          token: String(token),
-          from: String(from),
-          to: String(to),
+          token: this.lc(token),
+          from: this.lc(from),
+          to: this.lc(to),
           amount: String(amount),
           sourceChainId: Number(sourceChainId),
           targetChainId: Number(targetChainId),
@@ -365,7 +376,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       });
       // Attempt to update related Action if proposed after we processed this origin
       if (expectedActionId) {
-        await this.linkOriginToAction(expectedActionId, String(depositId));
+        await this.linkOriginToAction(expectedActionId, depositIdLc);
       }
     } catch (e) {
       this.logger.error('Locked store failed', e as any);
@@ -383,18 +394,19 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         targetChainId,
       ] = args;
       // Derive expected actionId for RELEASE action (actionType=1)
-      const expectedActionId = this.computeActionId(1, String(burnId));
+      const burnIdLc = this.lc(burnId);
+      const expectedActionId = this.computeActionId(1, burnIdLc);
       await this.prisma.burnInitiatedEvent.upsert({
-        where: { burnId: String(burnId) },
+        where: { burnId: burnIdLc },
         update: {},
         create: {
-          id: String(burnId),
-          burnId: String(burnId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: burnIdLc,
+          burnId: burnIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
-          wrappedToken: String(wrappedToken),
-          from: String(from),
-          to: String(to),
+          wrappedToken: this.lc(wrappedToken),
+          from: this.lc(from),
+          to: this.lc(to),
           amount: String(amount),
           sourceChainId: Number(sourceChainId),
           targetChainId: Number(targetChainId),
@@ -406,7 +418,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         } as any,
       });
       if (expectedActionId) {
-        await this.linkOriginToAction(expectedActionId, String(burnId));
+        await this.linkOriginToAction(expectedActionId, burnIdLc);
       }
     } catch (e) {
       this.logger.error('BurnInitiated store failed', e as any);
@@ -415,16 +427,17 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private async storeMintExecuted(cfg: BridgeConfig, args: any, evt: any) {
     try {
       const [depositId, token, to, amount] = args;
+      const depositIdLc = this.lc(depositId);
       await this.prisma.mintExecutedEvent.upsert({
-        where: { depositId: String(depositId) },
+        where: { depositId: depositIdLc },
         update: {},
         create: {
-          id: String(depositId),
-          depositId: String(depositId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: depositIdLc,
+          depositId: depositIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
-          token: String(token),
-          to: String(to),
+          token: this.lc(token),
+          to: this.lc(to),
           amount: String(amount),
           blockNumber: evt?.blockNumber,
           txHash: evt?.transactionHash,
@@ -439,16 +452,17 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private async storeReleaseExecuted(cfg: BridgeConfig, args: any, evt: any) {
     try {
       const [burnId, token, to, amount] = args;
+      const burnIdLc = this.lc(burnId);
       await this.prisma.releaseExecutedEvent.upsert({
-        where: { burnId: String(burnId) },
+        where: { burnId: burnIdLc },
         update: {},
         create: {
-          id: String(burnId),
-          burnId: String(burnId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: burnIdLc,
+          burnId: burnIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
-          token: String(token),
-          to: String(to),
+          token: this.lc(token),
+          to: this.lc(to),
           amount: String(amount),
           blockNumber: evt?.blockNumber,
           txHash: evt?.transactionHash,
@@ -463,19 +477,20 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private async storeActionProposed(cfg: BridgeConfig, args: any, evt: any) {
     try {
       const [actionId, actionType, token, to, amount] = args;
+      const actionIdLc = this.lc(actionId);
       const createdAt = new Date();
       await this.prisma.actionProposedEvent.upsert({
-        where: { actionId: String(actionId) },
+        where: { actionId: actionIdLc },
         update: {},
         create: {
-          id: String(actionId),
-          actionId: String(actionId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: actionIdLc,
+          actionId: actionIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
           actionType:
             Number(actionType) === 0 ? ActionType.MINT : ActionType.RELEASE,
-          token: String(token),
-          to: String(to),
+          token: this.lc(token),
+          to: this.lc(to),
           amount: String(amount),
           blockNumber: evt?.blockNumber,
           txHash: evt?.transactionHash,
@@ -484,17 +499,17 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         } as any,
       });
       await this.prisma.action.upsert({
-        where: { actionId: String(actionId) },
+        where: { actionId: actionIdLc },
         update: {},
         create: {
-          id: String(actionId),
-          actionId: String(actionId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: actionIdLc,
+          actionId: actionIdLc,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
           actionType:
             Number(actionType) === 0 ? ActionType.MINT : ActionType.RELEASE,
-          token: String(token),
-          to: String(to),
+          token: this.lc(token),
+          to: this.lc(to),
           amount: String(amount),
           sourceChainId: 0,
           targetChainId: 0,
@@ -502,7 +517,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         },
       });
       // Try linking this action to an origin event if its expectedActionId matches
-      await this.reverseLinkAction(String(actionId));
+      await this.reverseLinkAction(actionIdLc);
     } catch (e) {
       this.logger.error('ActionProposed store failed', e as any);
     }
@@ -510,15 +525,17 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private async storeActionApproved(cfg: BridgeConfig, args: any, evt: any) {
     try {
       const [actionId, signer, approvals, threshold] = args;
-      const approvalId = `${String(actionId)}:${String(signer)}:${evt?.transactionHash || ''}`;
+      const actionIdLc = this.lc(actionId);
+      const signerLc = this.lc(signer);
+      const approvalId = `${actionIdLc}:${signerLc}:${evt?.transactionHash || ''}`;
       await this.prisma.actionApprovedEvent
         .create({
           data: {
             id: approvalId,
-            actionId: String(actionId),
-            bridgeAddress: cfg.address.toLowerCase(),
+            actionId: actionIdLc,
+            bridgeAddress: this.lc(cfg.address),
             chainId: cfg.chainId,
-            signer: String(signer),
+            signer: signerLc,
             approvals: Number(approvals),
             threshold: Number(threshold),
             blockNumber: evt?.blockNumber,
@@ -530,7 +547,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         .catch(() => undefined); // ignore duplicates
       await this.prisma.action
         .update({
-          where: { actionId: String(actionId) },
+          where: { actionId: actionIdLc },
           data: { approvals: Number(approvals), threshold: Number(threshold) },
         })
         .catch(() => undefined);
@@ -543,30 +560,30 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private async linkOriginToAction(expectedActionId: string, originId: string) {
     try {
       const action = await this.prisma.action.findUnique({
-        where: { actionId: expectedActionId },
+        where: { actionId: this.lc(expectedActionId) },
       });
       if (!action) return;
       // Fill originId and attempt to update chain ids if we can infer from origin event
       let sourceChainId: number | undefined;
       let targetChainId: number | undefined;
       const lock = await this.prisma.lockedEvent.findUnique({
-        where: { depositId: originId },
+        where: { depositId: this.lc(originId) },
       });
       if (lock) {
         sourceChainId = lock.sourceChainId;
         targetChainId = lock.targetChainId;
       }
       const burn = await this.prisma.burnInitiatedEvent.findUnique({
-        where: { burnId: originId },
+        where: { burnId: this.lc(originId) },
       });
       if (burn) {
         sourceChainId = burn.sourceChainId;
         targetChainId = burn.targetChainId;
       }
       await this.prisma.action.update({
-        where: { actionId: expectedActionId },
+        where: { actionId: this.lc(expectedActionId) },
         data: {
-          originId,
+          originId: this.lc(originId),
           ...(sourceChainId !== undefined ? { sourceChainId } : {}),
           ...(targetChainId !== undefined ? { targetChainId } : {}),
         },
@@ -582,10 +599,10 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       // search both locked and burn initiated events where expectedActionId == actionId
       const [lock, burn] = await Promise.all([
         this.prisma.lockedEvent.findFirst({
-          where: { expectedActionId: actionId },
+          where: { expectedActionId: this.lc(actionId) },
         }),
         this.prisma.burnInitiatedEvent.findFirst({
-          where: { expectedActionId: actionId },
+          where: { expectedActionId: this.lc(actionId) },
         }),
       ]);
       const origin = lock?.depositId || burn?.burnId;
@@ -593,9 +610,9 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       const sourceChainId = lock?.sourceChainId ?? burn?.sourceChainId;
       const targetChainId = lock?.targetChainId ?? burn?.targetChainId;
       await this.prisma.action.update({
-        where: { actionId },
+        where: { actionId: this.lc(actionId) },
         data: {
-          originId: origin,
+          originId: this.lc(origin),
           ...(sourceChainId !== undefined ? { sourceChainId } : {}),
           ...(targetChainId !== undefined ? { targetChainId } : {}),
         },
@@ -606,14 +623,15 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   }
   private async storeActionExecuted(cfg: BridgeConfig, args: any, evt: any) {
     try {
-      const [actionId] = args;
+      const [actionIdRaw] = args;
+      const actionId = this.lc(actionIdRaw);
       await this.prisma.actionExecutedEvent.upsert({
-        where: { actionId: String(actionId) },
+        where: { actionId },
         update: {},
         create: {
-          id: String(actionId),
-          actionId: String(actionId),
-          bridgeAddress: cfg.address.toLowerCase(),
+          id: actionId,
+          actionId,
+          bridgeAddress: this.lc(cfg.address),
           chainId: cfg.chainId,
           blockNumber: evt?.blockNumber,
           txHash: evt?.transactionHash,
@@ -623,7 +641,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       });
       await this.prisma.action
         .update({
-          where: { actionId: String(actionId) },
+          where: { actionId },
           data: { executed: true, executedAt: new Date() },
         })
         .catch(() => undefined);
@@ -684,10 +702,10 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         .create({
           data: {
             id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
-            bridgeAddress: cfg.address.toLowerCase(),
+            bridgeAddress: this.lc(cfg.address),
             chainId: cfg.chainId,
-            originalToken: String(originalToken),
-            wrappedToken: String(wrappedToken),
+            originalToken: this.lc(originalToken),
+            wrappedToken: this.lc(wrappedToken),
             name: String(name),
             symbol: String(symbol),
             decimals: Number(decimals),
@@ -709,9 +727,9 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         .create({
           data: {
             id: `${evt?.transactionHash || ''}:${evt?.logIndex || 0}`,
-            bridgeAddress: cfg.address.toLowerCase(),
+            bridgeAddress: this.lc(cfg.address),
             chainId: cfg.chainId,
-            signers: (signers || []).map((s: any) => String(s).toLowerCase()),
+            signers: this.lcArr(signers || []),
             threshold: Number(threshold),
             blockNumber: evt?.blockNumber,
             txHash: evt?.transactionHash,
@@ -748,20 +766,28 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getAction(id: string) {
-    return this.prisma.action.findUnique({ where: { actionId: id } });
+    return this.prisma.action.findUnique({ where: { actionId: this.lc(id) } });
   }
+
   async getApprovals(id: string) {
     return this.prisma.actionApprovedEvent.findMany({
-      where: { actionId: id },
+      where: { actionId: this.lc(id) },
       orderBy: { timestamp: 'asc' },
     });
   }
+
   async getDeposit(id: string) {
-    return this.prisma.lockedEvent.findUnique({ where: { depositId: id } });
+    return this.prisma.lockedEvent.findUnique({
+      where: { depositId: this.lc(id) },
+    });
   }
+
   async getBurn(id: string) {
-    return this.prisma.burnInitiatedEvent.findUnique({ where: { burnId: id } });
+    return this.prisma.burnInitiatedEvent.findUnique({
+      where: { burnId: this.lc(id) },
+    });
   }
+
   async stats() {
     const [pending, executed] = await Promise.all([
       this.prisma.action.count({ where: { executed: false } }),
@@ -780,8 +806,9 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getFullAction(id: string) {
+    const actionIdLc = this.lc(id);
     const action = await this.prisma.action.findUnique({
-      where: { actionId: id },
+      where: { actionId: actionIdLc },
     });
     if (!action) return null;
     let origin: any = null;
@@ -794,21 +821,20 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           where: { burnId: action.originId },
         }));
     } else {
-      // try reverse expectedActionId match if not linked yet
       origin =
         (await this.prisma.lockedEvent.findFirst({
-          where: { expectedActionId: id },
+          where: { expectedActionId: actionIdLc },
         })) ||
         (await this.prisma.burnInitiatedEvent.findFirst({
-          where: { expectedActionId: id },
+          where: { expectedActionId: actionIdLc },
         }));
     }
     const approvals = await this.prisma.actionApprovedEvent.findMany({
-      where: { actionId: id },
+      where: { actionId: actionIdLc },
       orderBy: { timestamp: 'asc' },
     });
     const execution = await this.prisma.actionExecutedEvent.findUnique({
-      where: { actionId: id },
+      where: { actionId: actionIdLc },
     });
     const status = action.executed
       ? 'EXECUTED'
@@ -826,7 +852,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.bridgeDeployment.update({
           where: {
             bridgeAddress_chainId: {
-              bridgeAddress: cfg.address.toLowerCase(),
+              bridgeAddress: this.lc(cfg.address),
               chainId: cfg.chainId,
             },
           },

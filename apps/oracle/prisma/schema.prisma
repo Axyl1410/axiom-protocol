@@ -136,6 +136,10 @@ model Action {
   @@index([actionType])
   @@index([executed])
   @@index([createdAt])
+  // Compound index to speed queries: pending actions ordered by time
+  @@index([executed, createdAt])
+  // Origin linking lookups
+  @@index([originId])
 }
 
 model ActionProposedEvent {
@@ -154,6 +158,8 @@ model ActionProposedEvent {
 
   @@index([bridgeAddress, chainId])
   @@index([actionType])
+  // For ordering / pagination by block height
+  @@index([blockNumber])
 }
 
 model ActionApprovedEvent {
@@ -264,6 +270,8 @@ model SignersUpdatedEvent {
   timestamp     DateTime @default(now())
 
   @@index([bridgeAddress, chainId])
+  // Fetch latest signer set quickly
+  @@index([blockNumber])
 }
 
 // Processed logs for global deduplication (avoid double-processing when backfill overlaps live)
