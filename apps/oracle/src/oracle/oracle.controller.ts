@@ -62,4 +62,31 @@ export class OracleController {
         threshold: s.threshold,
       }));
   }
+
+  // Resolve wrapped <-> original token mapping from persisted events
+  // Usage:
+  // - GET /oracle/token-mapping?wrapped=0x..&bridge=0x..&chainId=...
+  // - GET /oracle/token-mapping?original=0x..&bridge=0x..&chainId=...
+  @Get('token-mapping')
+  async tokenMapping(
+    @Query('bridge') bridge?: string,
+    @Query('chainId') chainId?: string,
+    @Query('wrapped') wrapped?: string,
+    @Query('original') original?: string,
+  ) {
+    return this.oracle.resolveTokenMapping({
+      bridgeAddress: bridge,
+      chainId: chainId ? Number(chainId) : undefined,
+      wrapped,
+      original,
+    });
+  }
+
+  @Get('debug/action-id/:type/:originId')
+  async debugActionId(
+    @Param('type') type: string,
+    @Param('originId') originId: string,
+  ) {
+    return this.oracle.debugComputeActionId(Number(type), originId);
+  }
 }

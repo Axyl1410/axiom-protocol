@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-redundant-type-constituents */
-/* eslint-disable @typescript-eslint/no-unsafe-return */
+/* eslint-disable @typescript-eslint/no-base-to-string */
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
@@ -10,7 +9,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { ethers } from 'ethers';
+import { ethers, isAddress } from 'ethers';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BRIDGE_ABI, DecodedActionStruct } from './bridge.abi';
@@ -73,6 +72,15 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
       .filter(Boolean)
       .map((x) => x.toLowerCase()),
   );
+  // Cache executed / canceled to suppress duplicate execute attempts across scans
+  private executedCache = new Set<string>();
+  private canceledCache = new Set<string>();
+  // Track last execution attempt to optionally backoff
+  private lastExecAttempt: Record<string, number> = {};
+  private execBackoffMs = Number(process.env.VAL_EXEC_BACKOFF_MS || 1500);
+  // Track pending (seen) actions so we can revisit them even if no new logs appear
+  // actionId (lowercase) -> bridge address (lowercase)
+  private pendingActions: Record<string, string> = {};
 
   async onModuleInit() {
     this.loadConfig();
@@ -97,9 +105,16 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
     const rpcs = (process.env.VAL_RPC_URLS || '').split(',').filter(Boolean);
     const keys = (process.env.VAL_PRIV_KEYS || '').split(',').filter(Boolean);
     for (let i = 0; i < addrs.length; i++) {
+      const raw = addrs[i].trim();
       if (!rpcs[i] || !keys[i]) continue;
+      if (!isAddress(raw)) {
+        this.logger.error(
+          `Validator bridge address index ${i} invalid (expect 0x + 40 hex). ENS / names not supported; skipping.`,
+        );
+        continue;
+      }
       this.bridges.push({
-        address: addrs[i].trim(),
+        address: raw,
         rpcUrl: rpcs[i].trim(),
         privateKey: keys[i].trim(),
       });
@@ -180,17 +195,34 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
           );
         },
       );
-      c.on('ActionExecuted', (actionId: string) =>
-        this.logger.log(`ActionExecuted ${actionId}`),
-      );
-      c.on('ActionCanceled', (actionId: string) =>
-        this.logger.log(`ActionCanceled ${actionId}`),
-      );
+      c.on('ActionExecuted', (actionId: string) => {
+        const id = actionId.toLowerCase();
+        this.executedCache.add(id);
+        this.logger.log(`ActionExecuted ${actionId}`);
+      });
+      c.on('ActionCanceled', (actionId: string) => {
+        const id = actionId.toLowerCase();
+        this.canceledCache.add(id);
+        this.logger.log(`ActionCanceled ${actionId}`);
+      });
     }
   }
 
   private async tick() {
     if (this.stop) return;
+    // First, revisit already tracked pending actions
+    const snapshot = Object.entries(this.pendingActions);
+    for (const [actionId, bridgeAddr] of snapshot) {
+      const contract = this.contracts[bridgeAddr];
+      if (!contract) continue;
+      try {
+        await this.handleAction(contract, actionId, 0);
+      } catch (e) {
+        this.logger.debug(
+          `revisit pending failed ${actionId} ${(e as Error).message}`,
+        );
+      }
+    }
     for (const cfg of this.bridges) {
       const addrKey = cfg.address.toLowerCase();
       const contract = this.contracts[addrKey];
@@ -218,7 +250,16 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
 
   private async processRecentActions(contract: BridgeContract) {
     // Incremental scan: continue from saved lastBlock+1 else use (latest-range)
-    const provider = contract.runner;
+    // In ethers v6, contract.runner can be a Signer (Wallet) which does NOT expose getBlockNumber directly.
+    // Extract underlying provider if runner is a signer; fallback to runner if already a provider.
+    const runner: any = contract.runner as any;
+    const provider = runner?.provider ? runner.provider : runner;
+    if (!provider || typeof provider.getBlockNumber !== 'function') {
+      this.logger.error(
+        'processRecentActions: invalid provider (missing getBlockNumber)',
+      );
+      return;
+    }
     const latest = await provider.getBlockNumber();
     const range = Number(process.env.VAL_SCAN_RANGE_BLOCKS || 2000);
     const bridgeAddr = String(contract.target).toLowerCase();
@@ -245,7 +286,10 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
     const pendingIds: string[] = [];
     for (const log of logs) {
       try {
-        const parsed = iface.parseLog(log);
+        const parsed = iface.parseLog({
+          topics: log.topics as string[],
+          data: log.data as string,
+        });
         if (!parsed) continue;
         // Event ActionProposed(bytes32 actionId,uint8 actionType,address token,address to,uint256 amount)
         const [actionIdValue] = parsed.args as unknown as [
@@ -257,6 +301,8 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
         ];
         const actionId = String(actionIdValue);
         pendingIds.push(actionId);
+        // Track action for future revisits
+        this.pendingActions[actionId.toLowerCase()] = bridgeAddr;
       } catch (e) {
         this.logger.debug(`parse log failed: ${(e as Error).message}`);
       }
@@ -296,11 +342,51 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
   private async handleAction(
     contract: BridgeContract,
     actionId: string,
-    actionType: number, // eslint-disable-line @typescript-eslint/no-unused-vars
+    actionType: number,
   ) {
-    const act = await this.loadAction(contract, actionId);
-    if (!act) return;
-    if (act.executed || act.canceled) return;
+    let act = await this.loadAction(contract, actionId);
+    if (!act) {
+      this.logger.debug(
+        `Action ${actionId} not found on bridge ${String(contract.target)}`,
+      );
+      return;
+    }
+
+    // CRITICAL: Verify we're executing on the correct bridge
+    // MINT actions should execute on target chain, RELEASE on source chain
+    const currentChain = this.bridges.find(
+      (b) => b.address.toLowerCase() === String(contract.target).toLowerCase(),
+    )?.chainId;
+
+    if (act.actionType === 0) {
+      // MINT
+      if (currentChain !== act.targetChainId) {
+        this.logger.warn(
+          `MINT action ${actionId} should execute on target chain ${act.targetChainId}, but we're on ${currentChain}. Skipping.`,
+        );
+        return;
+      }
+    } else if (act.actionType === 1) {
+      // RELEASE
+      if (currentChain !== act.sourceChainId) {
+        this.logger.warn(
+          `RELEASE action ${actionId} should execute on source chain ${act.sourceChainId}, but we're on ${currentChain}. Skipping.`,
+        );
+        return;
+      }
+    }
+    const idLc = actionId.toLowerCase();
+    if (act.executed) {
+      this.executedCache.add(idLc);
+      delete this.pendingActions[idLc];
+      return;
+    }
+    if (act.canceled) {
+      this.canceledCache.add(idLc);
+      delete this.pendingActions[idLc];
+      return;
+    }
+    if (this.executedCache.has(idLc) || this.canceledCache.has(idLc)) return;
     if (
       this.whitelistTokens.size &&
       !this.whitelistTokens.has(act.token.toLowerCase())
@@ -310,50 +396,280 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
-    // single-signer threshold = 1 scenario: approve then execute after timelock
-    // Fetch threshold (cached optional)
+    // Read threshold
     let threshold = 1n;
     try {
       threshold = await contract.threshold();
     } catch (e) {
       this.logger.debug(`threshold read failed: ${(e as Error).message}`);
     }
+    // Approve if needed
     if (act.approvals < Number(threshold)) {
-      // approve
       try {
         const tx = await contract.approveAction(actionId);
         this.logger.log(`approveAction sent ${actionId} tx=${tx.hash}`);
         await tx.wait();
-      } catch (e) {
-        this.logger.warn(`approveAction failed ${actionId}: ${e.message}`);
-        return; // wait next loop
+      } catch (e: any) {
+        this.logger.warn(
+          `approveAction failed ${actionId}: ${e?.shortMessage || e?.message || e}`,
+        );
+        return;
+      }
+      // Reload action after approval (may already be auto-approved or executed by another validator)
+      act = await this.loadAction(contract, actionId);
+      if (!act) return;
+      if (act.executed) {
+        this.executedCache.add(idLc);
+        delete this.pendingActions[idLc];
+        return;
+      }
+      if (act.approvals < Number(threshold)) {
+        this.logger.debug(
+          `waiting approvals ${actionId} ${act.approvals}/${threshold}`,
+        );
+        return;
       }
     }
-    // Timelock check
+    // Optional: force execute immediately after threshold (dev / test) ignoring timelock
+    const forceExecuteAfterApproval =
+      process.env.VAL_FORCE_EXECUTE_AFTER_APPROVAL === '1';
+    // Timelock fetch
     let timelock = 0n;
     try {
       timelock = (await (contract as any).timelockSeconds?.()) as bigint;
     } catch (e) {
-      // ignore
+      // ignore timelock fetch
     }
     const nowSec = Math.floor(Date.now() / 1000);
-    if (nowSec < act.createdAt + Number(timelock)) {
-      this.logger.debug(`action ${actionId} timelock not passed`);
+    if (
+      !forceExecuteAfterApproval &&
+      nowSec < act.createdAt + Number(timelock)
+    ) {
+      this.logger.debug(
+        `action ${actionId} timelock not passed (createdAt=${act.createdAt} timelock=${timelock} now=${nowSec} remaining=${
+          act.createdAt + Number(timelock) - nowSec
+        }s)`,
+      );
       return;
+    } else if (
+      forceExecuteAfterApproval &&
+      nowSec < act.createdAt + Number(timelock)
+    ) {
+      this.logger.debug(
+        `action ${actionId} timelock overridden (force execute enabled). Proceeding early.`,
+      );
     }
-    // Resolve originalId from cache (fetched batch earlier)
+    // Backoff between execution attempts (avoid spamming if revert Executed race)
+    const last = this.lastExecAttempt[idLc] || 0;
+    if (Date.now() - last < this.execBackoffMs) return;
+
+    // Resolve origin with improved error handling
     const originalId = this.getCachedOrigin(actionId);
     if (!originalId) {
-      this.logger.debug(`originalId unresolved for ${actionId}, skip execute`);
-      return; // wait for oracle to link
+      // One-shot direct fetch fallback (reduces race where oracle not yet cached)
+      try {
+        const resp = await fetch(`${this.oracleBase}/actions/${idLc}/full`);
+        if (resp.ok) {
+          const json: any = await resp.json();
+          const originIdRaw =
+            json?.origin?.depositId ||
+            json?.origin?.burnId ||
+            json?.action?.originId ||
+            null;
+          if (originIdRaw && typeof originIdRaw === 'string') {
+            this.setCachedOrigin(idLc, originIdRaw);
+          }
+        }
+      } catch (e) {
+        this.logger.debug(
+          `direct origin fetch failed ${actionId}: ${(e as Error).message}`,
+        );
+      }
     }
+    const finalOrigin = this.getCachedOrigin(actionId);
+    if (!finalOrigin) {
+      this.logger.debug(`originalId unresolved for ${actionId}, skip execute`);
+      return;
+    }
+
+    // Validate and normalize actionId format (should be 32 bytes hex string)
+    const normalizedActionId = actionId.startsWith('0x')
+      ? actionId
+      : `0x${actionId}`;
+    if (!normalizedActionId.match(/^0x[a-fA-F0-9]{64}$/)) {
+      this.logger.warn(
+        `Invalid actionId format: ${actionId} -> ${normalizedActionId}`,
+      );
+      return;
+    }
+
+    // Validate and normalize origin ID format (should be 32 bytes hex string)
+    const normalizedOrigin = finalOrigin.startsWith('0x')
+      ? finalOrigin
+      : `0x${finalOrigin}`;
+    if (!normalizedOrigin.match(/^0x[a-fA-F0-9]{64}$/)) {
+      this.logger.warn(
+        `Invalid origin ID format for ${actionId}: ${finalOrigin} -> ${normalizedOrigin}`,
+      );
+      return;
+    }
+
+    // Log the parameters we're about to use
+    this.logger.log(
+      `Executing action: actionId=${normalizedActionId}, originalId=${normalizedOrigin}, approvals=${act.approvals}/${threshold}, timelock=${timelock}`,
+    );
+
+    // Debug: Log the encoded function data
+    const encodedData = contract.interface.encodeFunctionData('executeAction', [
+      normalizedActionId,
+      normalizedOrigin,
+    ]);
+    this.logger.debug(`Encoded executeAction data: ${encodedData}`);
+
+    // Verify the encoding by decoding it back
     try {
-      const tx2 = await contract.executeAction(actionId, originalId);
+      const decoded = contract.interface.parseTransaction({
+        data: encodedData,
+      });
+      this.logger.debug(
+        `Decoded back - actionId: ${decoded?.args[0]}, originalId: ${decoded?.args[1]}`,
+      );
+    } catch (e) {
+      this.logger.warn(`Failed to decode back: ${(e as Error).message}`);
+    }
+
+    // Static call preflight to detect executed / revert reasons cheaply
+    try {
+      await (contract.runner as any).call({
+        to: contract.target,
+        data: encodedData,
+      });
+    } catch (pre: any) {
+      const reason =
+        this.decodeRevert(pre, contract.interface) || 'preflight-revert';
+      if (reason.includes('Executed')) {
+        this.executedCache.add(idLc);
+        delete this.pendingActions[idLc];
+        return;
+      }
+      if (reason.includes('Canceled')) {
+        this.canceledCache.add(idLc);
+        delete this.pendingActions[idLc];
+        return;
+      }
+      if (reason.includes('NeedApprovals')) {
+        this.logger.debug(
+          `executeAction preflight: need more approvals ${actionId}`,
+        );
+        return;
+      }
+      if (reason.includes('TimelockNotPassed')) {
+        this.logger.debug(
+          `executeAction preflight: timelock not passed ${actionId}`,
+        );
+        return;
+      }
+      if (reason.includes('NoAction')) {
+        this.logger.debug(`executeAction preflight: no action ${actionId}`);
+        this.lastExecAttempt[idLc] = Date.now();
+        return;
+      }
+      // If preflight reverted for a non-gating reason (node peculiarity), continue to attempt sending tx
+      this.logger.debug(
+        `executeAction preflight reverted (ignored) ${actionId} reason=${reason}`,
+      );
+    }
+    this.lastExecAttempt[idLc] = Date.now();
+    try {
+      const tx2 = await contract.executeAction(
+        normalizedActionId,
+        normalizedOrigin,
+      );
       this.logger.log(`executeAction sent ${actionId} tx=${tx2.hash}`);
       await tx2.wait();
-    } catch {
-      this.logger.debug(`executeAction skip ${actionId}`);
+      this.executedCache.add(idLc);
+      delete this.pendingActions[idLc];
+    } catch (e: any) {
+      const reason = this.decodeRevert(e, contract.interface) || 'unknown';
+      if (reason.includes('Executed')) {
+        this.executedCache.add(idLc);
+        delete this.pendingActions[idLc];
+      } else if (reason.includes('Canceled')) {
+        this.canceledCache.add(idLc);
+        delete this.pendingActions[idLc];
+      }
+      this.logger.debug(`executeAction skipped ${actionId} revert=${reason}`);
+      if (this.executedCache.has(idLc) || this.canceledCache.has(idLc)) {
+        delete this.pendingActions[idLc];
+      }
     }
+  }
+
+  private decodeRevert(err: any, iface?: ethers.Interface): string | null {
+    try {
+      if (!err) return null;
+      if (err.errorName) return String(err.errorName);
+      if (err.reason) return String(err.reason);
+      if (err.shortMessage) return String(err.shortMessage);
+
+      // Handle custom errors from Bridge contract
+      const data: string | undefined = err.data || err.error?.data;
+      if (typeof data === 'string') {
+        // Try ABI parseError first when interface available
+        if (iface) {
+          try {
+            const parsed = iface.parseError(data as `0x${string}`);
+            if (parsed?.name) return parsed.name;
+          } catch {
+            // ignore parseError failures
+          }
+        }
+        // Custom error selectors (first 4 bytes)
+        const customErrorSelectors: Record<string, string> = {
+          '0x4e69c4b8': 'NotSigner',
+          '0x4b5c4277': 'NotSource',
+          '0x4b5c4278': 'NotTarget',
+          '0x1f2a2005': 'AmountZero',
+          '0x4b5c4279': 'UsedId',
+          '0x4b5c427a': 'BurnProcessed',
+          '0x4b5c427b': 'SrcMismatch',
+          '0x4b5c427c': 'TgtMismatch',
+          '0x4b5c427d': 'NoWrapped',
+          '0x4b5c427e': 'NoAction',
+          '0x4b5c427f': 'Executed',
+          '0x4b5c4280': 'Canceled',
+          '0x4b5c4281': 'NeedApprovals',
+          '0x4b5c4282': 'TimelockNotPassed',
+          '0x4b5c4283': 'Exists',
+          '0x4b5c4284': 'BadThreshold',
+          '0x4b5c4285': 'AlreadyApproved',
+          '0x4b5c4286': 'LengthMismatch',
+        };
+
+        const selector = data.slice(0, 10);
+        if (customErrorSelectors[selector]) {
+          return customErrorSelectors[selector];
+        }
+
+        // Handle standard Error(string) - 0x08c379a0
+        if (data.startsWith('0x08c379a0')) {
+          try {
+            const abi = ethers.AbiCoder.defaultAbiCoder();
+            const decoded = abi.decode(
+              ['string'],
+              ('0x' + data.slice(10)) as `0x${string}`,
+            );
+            const msg = decoded?.[0];
+            if (typeof msg === 'string') return msg;
+          } catch {
+            // ignore decode failures
+          }
+        }
+      }
+    } catch (e) {
+      // ignore static call decode errors
+    }
+    return null;
   }
 
   // -------- Origin Resolution & Caching --------
@@ -412,6 +728,58 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
       );
     }
     await Promise.all(workers);
+  }
+
+  // Debug action execution parameters and state
+  async debugAction(actionId: string) {
+    const results: any = {};
+
+    for (const [addr, contract] of Object.entries(this.contracts)) {
+      try {
+        const act = await this.loadAction(contract, actionId);
+        if (act) {
+          const threshold = await contract.threshold();
+          const timelock = await (contract as any).timelockSeconds?.();
+          const originId = this.getCachedOrigin(actionId);
+
+          // Try to get origin from oracle
+          let oracleOrigin = null;
+          try {
+            const resp = await fetch(
+              `${this.oracleBase}/actions/${actionId.toLowerCase()}/full`,
+            );
+            if (resp.ok) {
+              oracleOrigin = await resp.json();
+            }
+          } catch {
+            // ignore oracle fetch failures
+          }
+
+          results[addr] = {
+            action: act,
+            threshold: threshold.toString(),
+            timelock: timelock?.toString() || '0',
+            cachedOriginId: originId,
+            oracleData: oracleOrigin,
+            nowSec: Math.floor(Date.now() / 1000),
+            readyToExecute:
+              act.approvals >= Number(threshold) &&
+              Math.floor(Date.now() / 1000) >=
+                act.createdAt + Number(timelock || 0),
+          };
+        }
+      } catch (e) {
+        results[addr] = { error: (e as Error).message };
+      }
+    }
+
+    return {
+      actionId,
+      bridges: results,
+      pendingActions: this.pendingActions,
+      executedCache: Array.from(this.executedCache),
+      canceledCache: Array.from(this.canceledCache),
+    };
   }
 
   // Expose simple health info

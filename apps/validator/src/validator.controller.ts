@@ -31,4 +31,9 @@ export class ValidatorController {
     if (!act) return { error: 'not-found' };
     return act;
   }
+
+  @Get('debug/:actionId')
+  async debug(@Param('actionId') actionId: string) {
+    return this.validator.debugAction(actionId);
+  }
 }

@@ -6,23 +6,25 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ActionType } from '@prisma/client';
-import { ethers } from 'ethers';
+import { ethers, isAddress } from 'ethers';
 import { PrismaService } from '../prisma.service';
 
-// ABI subset
+// ABI subset (updated with indexed keywords to match on-chain events, prevents parse errors)
 const ABI = [
-  'event Locked(bytes32 depositId,address token,address from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
-  'event BurnInitiated(bytes32 burnId,address wrappedToken,address from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
-  'event MintExecuted(bytes32 depositId,address token,address to,uint256 amount)',
-  'event ReleaseExecuted(bytes32 burnId,address token,address to,uint256 amount)',
-  'event ActionProposed(bytes32 actionId,uint8 actionType,address token,address to,uint256 amount)',
-  'event ActionApproved(bytes32 actionId,address signer,uint256 approvals,uint256 threshold)',
-  'event ActionExecuted(bytes32 actionId)',
-  'event ActionCanceled(bytes32 actionId,address caller)',
+  'event Locked(bytes32 indexed depositId,address indexed token,address indexed from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
+  'event BurnInitiated(bytes32 indexed burnId,address indexed wrappedToken,address indexed from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
+  'event MintExecuted(bytes32 indexed depositId,address indexed token,address indexed to,uint256 amount)',
+  'event ReleaseExecuted(bytes32 indexed burnId,address indexed token,address indexed to,uint256 amount)',
+  'event ActionProposed(bytes32 indexed actionId,uint8 actionType,address token,address to,uint256 amount)',
+  'event ActionApproved(bytes32 indexed actionId,address indexed signer,uint256 approvals,uint256 threshold)',
+  'event ActionExecuted(bytes32 indexed actionId)',
+  'event ActionCanceled(bytes32 indexed actionId,address indexed caller)',
   'event TimelockUpdated(uint256 seconds_)',
   'event EmergencyPause(bool paused)',
-  'event WrappedTokenDeployed(address originalToken,address wrappedToken,string name,string symbol,uint8 decimals)',
+  'event WrappedTokenDeployed(address indexed originalToken,address indexed wrappedToken,string name,string symbol,uint8 decimals)',
   'event SignersUpdated(address[] signers,uint256 threshold)',
+  // minimal read function for fallback reconstruction
+  'function actions(bytes32) view returns (uint256 amount,address token,address to,uint64 sourceChainId,uint64 targetChainId,uint64 createdAt,uint32 approvals,uint8 actionType,bool executed,bool canceled)',
 ];
 
 interface BridgeConfig {
@@ -73,8 +75,15 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     for (let i = 0; i < addresses.length; i++) {
+      const raw = addresses[i].trim();
+      if (!isAddress(raw)) {
+        this.logger.error(
+          `Bridge address index ${i} ('${raw}') is not a valid 0x...40 hex address. ENS names are not supported on this network – please provide a direct address.`,
+        );
+        continue;
+      }
       const cfg: BridgeConfig = {
-        address: addresses[i].trim(),
+        address: raw,
         chainId: chainIds[i] ?? 0,
         isSourceChain: sourceFlags[i] ?? false,
         rpcUrl: rpcUrls[i] ?? (process.env.RPC_URL || ''),
@@ -237,15 +246,27 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private computeActionId(t: number, originId: string): string {
     try {
       const prefix = ethers.id('ACTION'); // bytes32
+      // Ensure originId is properly formatted
+      const normalizedOriginId = originId.startsWith('0x')
+        ? originId
+        : `0x${originId}`;
       // solidityPacked with types bytes32,uint8,bytes32
       const id = ethers.keccak256(
         ethers.solidityPacked(
           ['bytes32', 'uint8', 'bytes32'],
-          [prefix, t, originId],
+          [prefix, t, normalizedOriginId],
         ),
       );
-      return id.toLowerCase();
-    } catch {
+      const result = id.toLowerCase();
+      this.logger.debug(
+        `computeActionId: type=${t}, originId=${normalizedOriginId} -> actionId=${result}`,
+      );
+      return result;
+    } catch (e) {
+      this.logger.error(
+        `computeActionId failed: type=${t}, originId=${originId}`,
+        e as any,
+      );
       return '';
     }
   }
@@ -547,12 +568,95 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           } as any,
         })
         .catch(() => undefined); // ignore duplicates
-      await this.prisma.action
-        .update({
+      // Update action approvals; if action missing, log (should not happen normally) instead of silently swallowing.
+      try {
+        await this.prisma.action.update({
           where: { actionId: actionIdLc },
           data: { approvals: Number(approvals), threshold: Number(threshold) },
-        })
-        .catch(() => undefined);
+        });
+      } catch (e) {
+        // Fallback: reconstruct from chain if ActionProposed handler lost race with this approval log (async listeners)
+        try {
+          const provider = this.getProvider(cfg);
+          const contract = new ethers.Contract(cfg.address, ABI, provider);
+          const onChain = await contract.actions(actionId);
+          // createdAt != 0 implies action exists
+          if (onChain && Number(onChain.createdAt || onChain[5]) !== 0) {
+            const amount = onChain.amount ?? onChain[0];
+            const token = (onChain.token ?? onChain[1]) as string;
+            const to = (onChain.to ?? onChain[2]) as string;
+            const sourceChainId = Number(
+              onChain.sourceChainId ?? onChain[3] ?? 0,
+            );
+            const targetChainId = Number(
+              onChain.targetChainId ?? onChain[4] ?? 0,
+            );
+            const createdAtRaw = Number(onChain.createdAt ?? onChain[5]);
+            const actionTypeNum = Number(onChain.actionType ?? onChain[7] ?? 0);
+            const executed = Boolean(onChain.executed ?? onChain[8]);
+            const canceled = Boolean(onChain.canceled ?? onChain[9]);
+            const createdAt = new Date(createdAtRaw * 1000);
+            await this.prisma.action.create({
+              data: {
+                id: actionIdLc,
+                actionId: actionIdLc,
+                bridgeAddress: this.lc(cfg.address),
+                chainId: cfg.chainId,
+                actionType:
+                  actionTypeNum === 0 ? ActionType.MINT : ActionType.RELEASE,
+                token: this.lc(token),
+                to: this.lc(to),
+                amount: String(amount),
+                sourceChainId: sourceChainId || 0,
+                targetChainId: targetChainId || 0,
+                createdAt,
+                executed,
+                canceled,
+                approvals: Number(approvals),
+                threshold: Number(threshold),
+              },
+            });
+            this.logger.warn(
+              `storeActionApproved: reconstructed missing action ${actionIdLc} from chain`,
+            );
+          } else {
+            this.logger.warn(
+              `storeActionApproved: action record missing & on-chain struct empty ${actionIdLc}`,
+            );
+          }
+        } catch (recErr) {
+          this.logger.warn(
+            `storeActionApproved: reconstruction failed for ${actionIdLc} ${(recErr as Error).message}`,
+          );
+        }
+      }
+      // Verify write; if mismatch, force second attempt (rare race)
+      try {
+        const act = await this.prisma.action.findUnique({
+          where: { actionId: actionIdLc },
+          select: { approvals: true, threshold: true },
+        });
+        if (
+          act &&
+          (act.approvals !== Number(approvals) ||
+            act.threshold !== Number(threshold))
+        ) {
+          await this.prisma.action.update({
+            where: { actionId: actionIdLc },
+            data: {
+              approvals: Number(approvals),
+              threshold: Number(threshold),
+            },
+          });
+          this.logger.debug(
+            `storeActionApproved: corrected approvals mismatch ${actionIdLc} -> ${approvals}/${threshold}`,
+          );
+        }
+      } catch (e) {
+        this.logger.debug(
+          `storeActionApproved: verification step failed for ${actionIdLc} ${(e as Error).message}`,
+        );
+      }
     } catch (e) {
       this.logger.error('ActionApproved store failed', e as any);
     }
@@ -564,7 +668,13 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       const action = await this.prisma.action.findUnique({
         where: { actionId: this.lc(expectedActionId) },
       });
-      if (!action) return;
+      if (!action) {
+        this.logger.debug(
+          `linkOriginToAction: action not found ${expectedActionId}`,
+        );
+        return;
+      }
+
       // Fill originId and attempt to update chain ids if we can infer from origin event
       let sourceChainId: number | undefined;
       let targetChainId: number | undefined;
@@ -574,6 +684,9 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       if (lock) {
         sourceChainId = lock.sourceChainId;
         targetChainId = lock.targetChainId;
+        this.logger.debug(
+          `linkOriginToAction: found lock for ${originId}, chains: ${sourceChainId}->${targetChainId}`,
+        );
       }
       const burn = await this.prisma.burnInitiatedEvent.findUnique({
         where: { burnId: this.lc(originId) },
@@ -581,7 +694,16 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       if (burn) {
         sourceChainId = burn.sourceChainId;
         targetChainId = burn.targetChainId;
+        this.logger.debug(
+          `linkOriginToAction: found burn for ${originId}, chains: ${sourceChainId}->${targetChainId}`,
+        );
       }
+
+      if (!lock && !burn) {
+        this.logger.warn(`linkOriginToAction: no origin found for ${originId}`);
+        return;
+      }
+
       await this.prisma.action.update({
         where: { actionId: this.lc(expectedActionId) },
         data: {
@@ -590,6 +712,10 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           ...(targetChainId !== undefined ? { targetChainId } : {}),
         },
       });
+
+      this.logger.debug(
+        `linkOriginToAction: linked ${expectedActionId} to origin ${originId}`,
+      );
     } catch (e) {
       this.logger.error('linkOriginToAction failed', e as any);
     }
@@ -608,9 +734,19 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         }),
       ]);
       const origin = lock?.depositId || burn?.burnId;
-      if (!origin) return;
+      if (!origin) {
+        this.logger.debug(
+          `reverseLinkAction: no origin found for action ${actionId}`,
+        );
+        return;
+      }
       const sourceChainId = lock?.sourceChainId ?? burn?.sourceChainId;
       const targetChainId = lock?.targetChainId ?? burn?.targetChainId;
+
+      this.logger.debug(
+        `reverseLinkAction: linking action ${actionId} to origin ${origin}, chains: ${sourceChainId}->${targetChainId}`,
+      );
+
       await this.prisma.action.update({
         where: { actionId: this.lc(actionId) },
         data: {
@@ -619,6 +755,10 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           ...(targetChainId !== undefined ? { targetChainId } : {}),
         },
       });
+
+      this.logger.debug(
+        `reverseLinkAction: successfully linked ${actionId} to origin ${origin}`,
+      );
     } catch (e) {
       this.logger.error('reverseLinkAction failed', e as any);
     }
@@ -883,6 +1023,56 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           ? 'READY'
           : 'PENDING';
     return { action, origin, approvals, execution, status };
+  }
+
+  // Resolve wrapped <-> original mapping
+  async resolveTokenMapping(params: {
+    bridgeAddress?: string;
+    chainId?: number;
+    wrapped?: string;
+    original?: string;
+  }) {
+    const bridgeAddress = params.bridgeAddress
+      ? this.lc(params.bridgeAddress)
+      : undefined;
+    const chainId = params.chainId;
+    const wrapped = params.wrapped ? this.lc(params.wrapped) : undefined;
+    const original = params.original ? this.lc(params.original) : undefined;
+
+    // find latest mapping by blockNumber descending
+    const where: any = {};
+    if (bridgeAddress) where.bridgeAddress = bridgeAddress;
+    if (chainId !== undefined) where.chainId = chainId;
+    if (wrapped) where.wrappedToken = wrapped;
+    if (original) where.originalToken = original;
+
+    const rec = await this.prisma.wrappedTokenDeployedEvent.findFirst({
+      where,
+      orderBy: { blockNumber: 'desc' },
+    });
+    if (!rec) return { mapping: null };
+    return {
+      mapping: {
+        originalToken: rec.originalToken,
+        wrappedToken: rec.wrappedToken,
+        name: rec.name,
+        symbol: rec.symbol,
+        decimals: rec.decimals,
+        bridgeAddress: rec.bridgeAddress,
+        chainId: rec.chainId,
+      },
+    };
+  }
+
+  // Debug helper to verify actionId computation
+  debugComputeActionId(type: number, originId: string) {
+    const computed = this.computeActionId(type, originId);
+    return {
+      type,
+      originId,
+      computedActionId: computed,
+      prefix: ethers.id('ACTION'),
+    };
   }
 
   private async watchdogTick() {
