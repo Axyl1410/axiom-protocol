@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Post } from '@nestjs/common';
-import { ProposerService } from './proposer.service';
+import { ProposerService } from '../proposer.service';
 import { ValidatorService } from './validator.service';
 
 @Controller('validator')

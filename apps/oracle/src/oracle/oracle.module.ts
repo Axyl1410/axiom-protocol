@@ -6,6 +6,6 @@ import { OracleService } from './oracle.service';
 @Module({
   providers: [PrismaService, OracleService],
   controllers: [OracleController],
-  exports: [OracleService],
+  exports: [],
 })
 export class OracleModule {}
