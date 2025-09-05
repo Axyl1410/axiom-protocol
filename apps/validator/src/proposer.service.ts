@@ -25,6 +25,8 @@ export class ProposerService implements OnModuleInit {
   private counterpartMap: Record<string, string> = {}; // source->target (lowercased)
   private oracleBase =
     process.env.ORACLE_BASE_URL || 'http://localhost:8081/oracle';
+  // ✅ FIX: Race condition protection - track processing IDs
+  private processingIds = new Set<string>();
 
   async onModuleInit() {
     if (!this.enabled) {
@@ -77,8 +79,15 @@ export class ProposerService implements OnModuleInit {
       const [a, b] = pair.split(':');
       if (a && b) this.counterpartMap[a.toLowerCase()] = b.toLowerCase();
     }
+    // ✅ FIX: Validate private key exists
+    if (!pk) {
+      throw new Error('VAL_PROPOSER_PRIVATE_KEY is required when proposer is enabled');
+    }
+    
     if (pk && rpcs[0]) {
       this.wallet = new ethers.Wallet(pk, new ethers.JsonRpcProvider(rpcs[0]));
+    } else {
+      throw new Error('VAL_PROPOSER_PRIVATE_KEY and at least one RPC URL are required');
     }
     for (let i = 0; i < addrs.length; i++) {
       if (!rpcs[i]) continue;
@@ -139,12 +148,12 @@ export class ProposerService implements OnModuleInit {
           b.chainId = Number(thisChainId); // Update with actual chain ID
         }
 
-        // Check if proposer is registered as signer
+        // ✅ FIX: Check if proposer is registered as signer and THROW error if not
         const isSigner = await contract.isSigner(this.wallet?.address || '');
         if (!isSigner) {
-          this.logger.error(
-            `Proposer wallet ${this.wallet?.address} is NOT registered as signer on bridge ${b.address}. This will cause NotSigner() errors.`,
-          );
+          const errorMsg = `Proposer wallet ${this.wallet?.address} is NOT registered as signer on bridge ${b.address}. This will cause NotSigner() errors.`;
+          this.logger.error(errorMsg);
+          throw new Error(errorMsg);
         }
       } catch (e) {
         this.logger.warn(
@@ -213,45 +222,52 @@ export class ProposerService implements OnModuleInit {
   private async tryProposeMint(args: any[]) {
     const [depositId, token, , to, amount, sourceChainId, targetChainId] = args;
 
-    // Find target bridge that matches the target chain ID AND is configured as target (not source)
-    const targetBridge = this.findTargetBridgeByChainId(Number(targetChainId));
-    if (!targetBridge) {
-      this.logger.warn(
-        `No target bridge found for chain ${targetChainId}. Available bridges: ${this.bridges
-          .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
-          .join(', ')}`,
-      );
+    // ✅ FIX: Race condition protection
+    if (this.processingIds.has(depositId)) {
+      this.logger.debug(`Deposit ID ${depositId} is already being processed. Skipping.`);
       return;
     }
+    this.processingIds.add(depositId);
 
-    const c = this.contracts[targetBridge.address.toLowerCase()];
-    if (!c) {
-      this.logger.warn(
-        `Contract not initialized for target bridge ${targetBridge.address}`,
-      );
-      return;
-    }
-
-    const actionId = ethers.keccak256(
-      ethers.solidityPacked(
-        ['bytes32', 'uint8', 'bytes32'],
-        [ethers.id('ACTION'), 0, depositId],
-      ),
-    );
-
-    // Check if action already exists
     try {
-      const act = await c.actions(actionId);
-      if (act && Number(act[5]) !== 0) {
-        this.logger.debug(
-          `Action ${actionId} already exists, skipping proposeMint`,
+      // Find target bridge that matches the target chain ID AND is configured as target (not source)
+      const targetBridge = this.findTargetBridgeByChainId(Number(targetChainId));
+      if (!targetBridge) {
+        this.logger.warn(
+          `No target bridge found for chain ${targetChainId}. Available bridges: ${this.bridges
+            .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
+            .join(', ')}`,
         );
         return;
       }
-      // eslint-disable-next-line no-empty
-    } catch {}
 
-    try {
+      const c = this.contracts[targetBridge.address.toLowerCase()];
+      if (!c) {
+        this.logger.warn(
+          `Contract not initialized for target bridge ${targetBridge.address}`,
+        );
+        return;
+      }
+
+      const actionId = ethers.keccak256(
+        ethers.solidityPacked(
+          ['bytes32', 'uint8', 'bytes32'],
+          [ethers.id('ACTION'), 0, depositId],
+        ),
+      );
+
+      // ✅ FIX: Check if action already exists using correct index (createdAt = act[3])
+      try {
+        const act = await c.actions(actionId);
+        if (act && Number(act[3]) > 0) { // act[3] is createdAt, not act[5]
+          this.logger.debug(
+            `Action ${actionId} already exists (createdAt=${act[3]}), skipping proposeMint`,
+          );
+          return;
+        }
+        // eslint-disable-next-line no-empty
+      } catch {}
+
       // Verify this is indeed a target bridge before calling proposeMint
       const isSourceChain = await (c as any).isSourceChain();
       if (isSourceChain) {
@@ -275,11 +291,11 @@ export class ProposerService implements OnModuleInit {
       );
       this.logger.log(`proposeMint ${actionId} tx=${tx.hash}`);
     } catch (e) {
-      this.logger.error(`proposeMint fail ${(e as Error).message}`);
-
+      this.logger.error(`proposeMint fail for ${depositId}: ${(e as Error).message}`);
+      
       // Enhanced error reporting
-      if (e.data) {
-        const errorData = e.data as string;
+      if ((e as any).data) {
+        const errorData = (e as any).data as string;
         if (errorData === '0xa1b035c8') {
           this.logger.error(
             'Error: NotSigner() - The proposer wallet is not registered as a signer on the target bridge',
@@ -290,62 +306,81 @@ export class ProposerService implements OnModuleInit {
           );
         }
       }
+    } finally {
+      // ✅ FIX: Always remove ID from processing set
+      this.processingIds.delete(depositId);
     }
   }
 
   private async tryProposeRelease(args: any[]) {
-    const [burnId, wrappedToken, , to, amount, sourceChainId, targetChainId] =
-      args;
+    const [burnId, wrappedToken, , to, amount, sourceChainId, targetChainId] = args;
 
-    // Find source bridge that matches the source chain ID AND is configured as source
-    const sourceBridge = this.findSourceBridgeByChainId(Number(sourceChainId));
-    if (!sourceBridge) {
-      this.logger.warn(
-        `No source bridge found for chain ${sourceChainId}. Available bridges: ${this.bridges
-          .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
-          .join(', ')}`,
-      );
+    // ✅ FIX: Race condition protection
+    if (this.processingIds.has(burnId)) {
+      this.logger.debug(`Burn ID ${burnId} is already being processed. Skipping.`);
       return;
     }
+    this.processingIds.add(burnId);
 
-    const c = this.contracts[sourceBridge.address.toLowerCase()];
-    if (!c) {
-      this.logger.warn(
-        `Contract not initialized for source bridge ${sourceBridge.address}`,
-      );
-      return;
-    }
-    // Resolve original token for wrapped on target via oracle mapping
-    let originalToken = wrappedToken as string;
     try {
-      const qs = new URLSearchParams({
-        wrapped: String(wrappedToken),
-        bridge: String(
-          this.counterpartMap[sourceBridge.address.toLowerCase()] || '',
-        ),
-        chainId: String(sourceChainId),
-      }).toString();
-      const resp = await fetch(`${this.oracleBase}/token-mapping?${qs}`);
-      if (resp.ok) {
-        const json: any = await resp.json();
-        const mapping = json?.mapping;
-        if (mapping?.originalToken) originalToken = mapping.originalToken;
+      // Find source bridge that matches the source chain ID AND is configured as source
+      const sourceBridge = this.findSourceBridgeByChainId(Number(sourceChainId));
+      if (!sourceBridge) {
+        this.logger.warn(
+          `No source bridge found for chain ${sourceChainId}. Available bridges: ${this.bridges
+            .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
+            .join(', ')}`,
+        );
+        return;
       }
-    } catch {
-      // fallback use wrappedToken as provided
-    }
-    const actionId = ethers.keccak256(
-      ethers.solidityPacked(
-        ['bytes32', 'uint8', 'bytes32'],
-        [ethers.id('ACTION'), 1, burnId],
-      ),
-    );
-    try {
-      const act = await c.actions(actionId);
-      if (act && Number(act[5]) !== 0) return;
-      // eslint-disable-next-line no-empty
-    } catch {}
-    try {
+
+      const c = this.contracts[sourceBridge.address.toLowerCase()];
+      if (!c) {
+        this.logger.warn(
+          `Contract not initialized for source bridge ${sourceBridge.address}`,
+        );
+        return;
+      }
+      
+      // Resolve original token for wrapped on target via oracle mapping
+      let originalToken = wrappedToken as string;
+      try {
+        const qs = new URLSearchParams({
+          wrapped: String(wrappedToken),
+          bridge: String(
+            this.counterpartMap[sourceBridge.address.toLowerCase()] || '',
+          ),
+          chainId: String(sourceChainId),
+        }).toString();
+        const resp = await fetch(`${this.oracleBase}/token-mapping?${qs}`);
+        if (resp.ok) {
+          const json: any = await resp.json();
+          const mapping = json?.mapping;
+          if (mapping?.originalToken) originalToken = mapping.originalToken;
+        }
+      } catch {
+        // fallback use wrappedToken as provided
+      }
+      
+      const actionId = ethers.keccak256(
+        ethers.solidityPacked(
+          ['bytes32', 'uint8', 'bytes32'],
+          [ethers.id('ACTION'), 1, burnId],
+        ),
+      );
+      
+      // ✅ FIX: Check if action already exists using correct index (createdAt = act[3])
+      try {
+        const act = await c.actions(actionId);
+        if (act && Number(act[3]) > 0) { // act[3] is createdAt, not act[5]
+          this.logger.debug(
+            `Action ${actionId} already exists (createdAt=${act[3]}), skipping proposeRelease`,
+          );
+          return;
+        }
+        // eslint-disable-next-line no-empty
+      } catch {}
+      
       const tx = await (c as any).proposeRelease(
         burnId,
         originalToken,
@@ -356,7 +391,10 @@ export class ProposerService implements OnModuleInit {
       );
       this.logger.log(`proposeRelease ${actionId} tx=${tx.hash}`);
     } catch (e) {
-      this.logger.debug(`proposeRelease fail ${(e as Error).message}`);
+      this.logger.error(`proposeRelease fail for ${burnId}: ${(e as Error).message}`);
+    } finally {
+      // ✅ FIX: Always remove ID from processing set
+      this.processingIds.delete(burnId);
     }
   }
 

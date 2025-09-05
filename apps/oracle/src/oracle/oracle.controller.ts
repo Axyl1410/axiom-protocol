@@ -83,7 +83,7 @@ export class OracleController {
   }
 
   @Get('debug/action-id/:type/:originId')
-  async debugActionId(
+  debugActionId(
     @Param('type') type: string,
     @Param('originId') originId: string,
   ) {

@@ -11,20 +11,78 @@ import { PrismaService } from '../prisma.service';
 
 // ABI subset (updated with indexed keywords to match on-chain events, prevents parse errors)
 const ABI = [
-  'event Locked(bytes32 indexed depositId,address indexed token,address indexed from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
-  'event BurnInitiated(bytes32 indexed burnId,address indexed wrappedToken,address indexed from,address to,uint256 amount,uint256 sourceChainId,uint256 targetChainId)',
-  'event MintExecuted(bytes32 indexed depositId,address indexed token,address indexed to,uint256 amount)',
-  'event ReleaseExecuted(bytes32 indexed burnId,address indexed token,address indexed to,uint256 amount)',
-  'event ActionProposed(bytes32 indexed actionId,uint8 actionType,address token,address to,uint256 amount)',
-  'event ActionApproved(bytes32 indexed actionId,address indexed signer,uint256 approvals,uint256 threshold)',
+  'constructor(bool isSource, address[] signers_, uint256 threshold_, uint256 timelockSeconds_)',
+  'error AlreadyApproved()',
+  'error AmountZero()',
+  'error BadThreshold()',
+  'error BurnProcessed()',
+  'error Canceled()',
+  'error EnforcedPause()',
+  'error Executed()',
+  'error Exists()',
+  'error ExpectedPause()',
+  'error LengthMismatch()',
+  'error NeedApprovals()',
+  'error NoAction()',
+  'error NoWrapped()',
+  'error NotSigner()',
+  'error NotSource()',
+  'error NotTarget()',
+  'error OwnableInvalidOwner(address owner)',
+  'error OwnableUnauthorizedAccount(address account)',
+  'error ReentrancyGuardReentrantCall()',
+  'error SafeERC20FailedOperation(address token)',
+  'error SrcMismatch()',
+  'error TgtMismatch()',
+  'error TimelockNotPassed()',
+  'error UsedId()',
+  'event ActionApproved(bytes32 indexed actionId, address indexed signer, uint256 approvals, uint256 threshold)',
+  'event ActionCanceled(bytes32 indexed actionId, address indexed caller)',
   'event ActionExecuted(bytes32 indexed actionId)',
-  'event ActionCanceled(bytes32 indexed actionId,address indexed caller)',
-  'event TimelockUpdated(uint256 seconds_)',
+  'event ActionProposed(bytes32 indexed actionId, uint8 actionType, address token, address to, uint256 amount)',
+  'event BurnInitiated(bytes32 indexed burnId, address indexed wrappedToken, address indexed from, address to, uint256 amount, uint256 sourceChainId, uint256 targetChainId)',
   'event EmergencyPause(bool paused)',
-  'event WrappedTokenDeployed(address indexed originalToken,address indexed wrappedToken,string name,string symbol,uint8 decimals)',
-  'event SignersUpdated(address[] signers,uint256 threshold)',
-  // minimal read function for fallback reconstruction
-  'function actions(bytes32) view returns (uint256 amount,address token,address to,uint64 sourceChainId,uint64 targetChainId,uint64 createdAt,uint32 approvals,uint8 actionType,bool executed,bool canceled)',
+  'event Locked(bytes32 indexed depositId, address indexed token, address indexed from, address to, uint256 amount, uint256 sourceChainId, uint256 targetChainId)',
+  'event MintExecuted(bytes32 indexed depositId, address indexed token, address indexed to, uint256 amount)',
+  'event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)',
+  'event Paused(address account)',
+  'event ReleaseExecuted(bytes32 indexed burnId, address indexed token, address indexed to, uint256 amount)',
+  'event SignersUpdated(address[] signers, uint256 threshold)',
+  'event TimelockUpdated(uint256 seconds_)',
+  'event Unpaused(address account)',
+  'event WrappedTokenDeployed(address indexed originalToken, address indexed wrappedToken, string name, string symbol, uint8 decimals)',
+  'function actions(bytes32) view returns (uint128 amount, uint64 sourceChainId, uint64 targetChainId, uint64 createdAt, address token, address to, uint32 approvals, uint8 actionType, bool executed, bool canceled)',
+  'function approveAction(bytes32 actionId)',
+  'function approvedBy(bytes32, address) view returns (bool)',
+  'function batchApprove(bytes32[] actionIds)',
+  'function batchExecute(bytes32[] actionIds, bytes32[] originalIds)',
+  'function burnWrapped(address originalToken, uint256 amount, address recipientOnSource, uint256 sourceChainId)',
+  'function cancelAction(bytes32 actionId)',
+  'function executeAction(bytes32 actionId, bytes32 originalId)',
+  'function getSigners() view returns (address[])',
+  'function isSigner(address) view returns (bool)',
+  'function isSourceChain() view returns (bool)',
+  'function lock(address token, uint256 amount, address recipient, uint256 targetChainId)',
+  'function nonce() view returns (uint64)',
+  'function owner() view returns (address)',
+  'function pause()',
+  'function paused() view returns (bool)',
+  'function processedIds(bytes32) view returns (bool)',
+  'function proposeMint(bytes32 depositId, address originalToken, address to, uint256 amount, uint256 sourceChainId, uint256 targetChainId)',
+  'function proposeRelease(bytes32 burnId, address originalToken, address to, uint256 amount, uint256 sourceChainId, uint256 targetChainId)',
+  'function renounceOwnership()',
+  'function setTimelock(uint256 seconds_)',
+  'function setWrappedTokenFactory(address factory)',
+  'function signers(uint256) view returns (address)',
+  'function thisChainId() view returns (uint64)',
+  'function threshold() view returns (uint256)',
+  'function timelockSeconds() view returns (uint64)',
+  'function transferOwnership(address newOwner)',
+  'function unpause()',
+  'function updateSigners(address[] signers_, uint256 threshold_)',
+  'function viewActionId(uint8 actionType, bytes32 originId) pure returns (bytes32)',
+  'function wrappedFor(address) view returns (address)',
+  'function wrappedTokenFactory() view returns (address)',
 ];
 
 interface BridgeConfig {
@@ -33,6 +91,7 @@ interface BridgeConfig {
   isSourceChain: boolean;
   rpcUrl: string;
   startBlock?: number;
+  lastBlock?: number; // Track incremental scan state
 }
 
 @Injectable()
@@ -42,8 +101,47 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private contracts: BridgeConfig[] = [];
   private stopped = false;
   private watchdogInterval?: NodeJS.Timeout;
+  private scanInterval?: NodeJS.Timeout;
+  private statePath = require('path').join(process.cwd(), 'oracle-state.json');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    this.loadState();
+  }
+
+  // State persistence for incremental scanning
+  private loadState() {
+    try {
+      if (require('fs').existsSync(this.statePath)) {
+        const data = JSON.parse(
+          require('fs').readFileSync(this.statePath, 'utf-8'),
+        );
+        // Merge lastBlock info with configs after they're loaded
+        this.savedState = data || {};
+      }
+    } catch (e) {
+      this.logger.warn(`Failed to load state: ${(e as Error).message}`);
+    }
+  }
+
+  private persistState() {
+    try {
+      const state = this.contracts.reduce((acc, cfg) => {
+        acc[cfg.address.toLowerCase()] = {
+          lastBlock: cfg.lastBlock || 0,
+          chainId: cfg.chainId,
+        };
+        return acc;
+      }, {} as any);
+      require('fs').writeFileSync(
+        this.statePath,
+        JSON.stringify(state, null, 2),
+      );
+    } catch (e) {
+      this.logger.warn(`Failed to persist state: ${(e as Error).message}`);
+    }
+  }
+
+  private savedState: any = {};
 
   // ---------------- Helper Normalizers ----------------
   private lc(v: any): string {
@@ -94,8 +192,26 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       this.contracts.push(cfg);
+
+      // Load saved lastBlock from state
+      const savedCfg = this.savedState[cfg.address.toLowerCase()];
+      if (savedCfg?.lastBlock) {
+        cfg.lastBlock = savedCfg.lastBlock;
+      }
     }
+
     await this.initListeners();
+
+    // Start periodic incremental scanning
+    const scanIntervalMs = Number(process.env.ORACLE_SCAN_INTERVAL_MS || 15000);
+    this.scanInterval = setInterval(
+      () =>
+        this.incrementalScanTick().catch((err) =>
+          this.logger.error('incremental scan', err as any),
+        ),
+      scanIntervalMs,
+    ).unref();
+
     // start watchdog to refresh lastBlock & health
     const intervalMs = Number(process.env.ORACLE_WATCHDOG_INTERVAL_MS || 30000);
     this.watchdogInterval = setInterval(
@@ -111,6 +227,8 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     this.stopped = true;
     Object.values(this.providers).forEach((p) => p.destroy?.());
     if (this.watchdogInterval) clearInterval(this.watchdogInterval);
+    if (this.scanInterval) clearInterval(this.scanInterval);
+    this.persistState();
   }
 
   private providerKey(cfg: BridgeConfig) {
@@ -123,6 +241,152 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       this.providers[key] = new ethers.JsonRpcProvider(cfg.rpcUrl);
     }
     return this.providers[key];
+  }
+
+  // Incremental scanning like Validator to catch missed events
+  private async incrementalScanTick() {
+    if (this.stopped) return;
+
+    for (const cfg of this.contracts) {
+      try {
+        await this.scanBridgeEvents(cfg);
+      } catch (e) {
+        this.logger.error(`Incremental scan failed for ${cfg.address}:`, e);
+      }
+    }
+
+    // Persist state after scanning
+    this.persistState();
+  }
+
+  private async scanBridgeEvents(cfg: BridgeConfig) {
+    const provider = this.getProvider(cfg);
+    const latest = await provider.getBlockNumber();
+    const range = Number(process.env.ORACLE_SCAN_RANGE_BLOCKS || 1000);
+
+    let fromBlock: number;
+    if (cfg.lastBlock !== undefined) {
+      fromBlock = cfg.lastBlock + 1;
+    } else if (cfg.startBlock !== undefined) {
+      fromBlock = cfg.startBlock;
+    } else {
+      fromBlock = Math.max(0, latest - range);
+    }
+
+    if (fromBlock > latest) return;
+
+    this.logger.debug(
+      `Scanning ${cfg.address} blocks ${fromBlock}-${latest} (${latest - fromBlock + 1} blocks)`,
+    );
+
+    const iface = new ethers.Interface(ABI);
+
+    // Get all event topics we care about
+    const eventTopics = [
+      'Locked',
+      'BurnInitiated',
+      'MintExecuted',
+      'ReleaseExecuted',
+      'ActionProposed',
+      'ActionApproved',
+      'ActionExecuted',
+      'ActionCanceled',
+      'TimelockUpdated',
+      'EmergencyPause',
+      'WrappedTokenDeployed',
+      'SignersUpdated',
+    ]
+      .map((name) => {
+        const event = iface.getEvent(name);
+        return event ? event.topicHash : null;
+      })
+      .filter(Boolean) as string[];
+
+    // Batch fetch logs for all events
+    const logs = await provider.getLogs({
+      address: cfg.address,
+      fromBlock,
+      toBlock: latest,
+      topics: [eventTopics], // Any of these topics
+    });
+
+    this.logger.debug(
+      `Found ${logs.length} events in range ${fromBlock}-${latest} for ${cfg.address}`,
+    );
+
+    // Process logs in order
+    for (const log of logs) {
+      try {
+        const parsed = iface.parseLog({
+          topics: log.topics as string[],
+          data: log.data,
+        });
+
+        if (!parsed) continue;
+
+        // Route to appropriate handler
+        await this.processScannedEvent(cfg, parsed.name, parsed.args, log);
+      } catch (e) {
+        this.logger.debug(`Failed to parse log: ${(e as Error).message}`);
+      }
+    }
+
+    // Update lastBlock
+    cfg.lastBlock = latest;
+  }
+
+  private async processScannedEvent(
+    cfg: BridgeConfig,
+    eventName: string,
+    args: any,
+    evt: any,
+  ) {
+    try {
+      switch (eventName) {
+        case 'Locked':
+          await this.storeLocked(cfg, args, evt);
+          break;
+        case 'BurnInitiated':
+          await this.storeBurnInitiated(cfg, args, evt);
+          break;
+        case 'MintExecuted':
+          await this.storeMintExecuted(cfg, args, evt);
+          break;
+        case 'ReleaseExecuted':
+          await this.storeReleaseExecuted(cfg, args, evt);
+          break;
+        case 'ActionProposed':
+          await this.storeActionProposed(cfg, args, evt);
+          break;
+        case 'ActionApproved':
+          await this.storeActionApproved(cfg, args, evt);
+          break;
+        case 'ActionExecuted':
+          await this.storeActionExecuted(cfg, args, evt);
+          break;
+        case 'ActionCanceled':
+          await this.storeActionCanceled(cfg, args, evt);
+          break;
+        case 'TimelockUpdated':
+          await this.storeTimelockUpdated(cfg, args, evt);
+          break;
+        case 'EmergencyPause':
+          await this.storeEmergencyPause(cfg, args, evt);
+          break;
+        case 'WrappedTokenDeployed':
+          await this.storeWrappedTokenDeployed(cfg, args, evt);
+          break;
+        case 'SignersUpdated':
+          await this.storeSignersUpdated(cfg, args, evt);
+          break;
+        default:
+          this.logger.debug(`Unknown event: ${eventName}`);
+      }
+    } catch (e) {
+      this.logger.error(
+        `Error processing ${eventName} event: ${(e as Error).message}`,
+      );
+    }
   }
 
   private async initListeners() {
@@ -581,23 +845,46 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
           const contract = new ethers.Contract(cfg.address, ABI, provider);
           const onChain = await contract.actions(actionId);
           // createdAt != 0 implies action exists
-          if (onChain && Number(onChain.createdAt || onChain[5]) !== 0) {
+          if (onChain && Number(onChain.createdAt || onChain[3]) !== 0) {
             const amount = onChain.amount ?? onChain[0];
-            const token = (onChain.token ?? onChain[1]) as string;
-            const to = (onChain.to ?? onChain[2]) as string;
             const sourceChainId = Number(
-              onChain.sourceChainId ?? onChain[3] ?? 0,
+              onChain.sourceChainId ?? onChain[1] ?? 0,
             );
             const targetChainId = Number(
-              onChain.targetChainId ?? onChain[4] ?? 0,
+              onChain.targetChainId ?? onChain[2] ?? 0,
             );
-            const createdAtRaw = Number(onChain.createdAt ?? onChain[5]);
+            const createdAtRaw = Number(onChain.createdAt ?? onChain[3]);
+            const token = (onChain.token ?? onChain[4]) as string;
+            const to = (onChain.to ?? onChain[5]) as string;
             const actionTypeNum = Number(onChain.actionType ?? onChain[7] ?? 0);
             const executed = Boolean(onChain.executed ?? onChain[8]);
             const canceled = Boolean(onChain.canceled ?? onChain[9]);
+
+            // Validate data before creating action
+            if (
+              createdAtRaw <= 0 ||
+              createdAtRaw > Date.now() / 1000 + 86400 || // max 1 day in future
+              sourceChainId <= 0 ||
+              targetChainId <= 0 ||
+              sourceChainId > 999999 ||
+              targetChainId > 999999
+            ) {
+              this.logger.warn(
+                `storeActionApproved: invalid data for ${actionIdLc} - createdAt=${createdAtRaw}, source=${sourceChainId}, target=${targetChainId}`,
+              );
+              return;
+            }
+
             const createdAt = new Date(createdAtRaw * 1000);
-            await this.prisma.action.create({
-              data: {
+            await this.prisma.action.upsert({
+              where: { actionId: actionIdLc },
+              update: {
+                approvals: Number(approvals),
+                threshold: Number(threshold),
+                executed,
+                canceled,
+              },
+              create: {
                 id: actionIdLc,
                 actionId: actionIdLc,
                 bridgeAddress: this.lc(cfg.address),

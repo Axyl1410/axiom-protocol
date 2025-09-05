@@ -24,11 +24,11 @@ interface BridgeContract {
   actions(actionId: string): Promise<
     [
       bigint, // amount
-      string, // token
-      string, // to
       bigint, // sourceChainId
       bigint, // targetChainId
       bigint, // createdAt
+      string, // token
+      string, // to
       bigint, // approvals
       number, // actionType
       boolean, // executed
@@ -113,10 +113,15 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
         );
         continue;
       }
+      // ✅ FIX: Validate private key exists and has proper format
+      const privateKey = keys[i].trim();
+      if (!privateKey || privateKey.length < 64) {
+        throw new Error(`Invalid private key for bridge ${raw} at index ${i}`);
+      }
       this.bridges.push({
         address: raw,
         rpcUrl: rpcs[i].trim(),
-        privateKey: keys[i].trim(),
+        privateKey,
       });
     }
     if (!this.bridges.length) {
@@ -309,6 +314,16 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
     }
     // Batch resolve origins before handling actions
     await this.batchResolveOrigins(pendingIds);
+
+    // Add small delay for new actions to allow Oracle to process events first
+    const processDelayMs = Number(process.env.VAL_PROCESS_DELAY_MS || 2000);
+    if (pendingIds.length > 0) {
+      this.logger.debug(
+        `Found ${pendingIds.length} new actions, waiting ${processDelayMs}ms for Oracle sync`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, processDelayMs));
+    }
+
     for (const id of pendingIds) {
       await this.handleAction(contract, id, 0); // actionType not needed now
     }
@@ -324,11 +339,11 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
       const data = await contract.actions(actionId);
       return {
         amount: data[0],
-        token: data[1],
-        to: data[2],
-        sourceChainId: Number(data[3]),
-        targetChainId: Number(data[4]),
-        createdAt: Number(data[5]),
+        sourceChainId: Number(data[1]),
+        targetChainId: Number(data[2]),
+        createdAt: Number(data[3]),
+        token: data[4],
+        to: data[5],
         approvals: Number(data[6]),
         actionType: Number(data[7]),
         executed: data[8],
@@ -463,32 +478,21 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
     const last = this.lastExecAttempt[idLc] || 0;
     if (Date.now() - last < this.execBackoffMs) return;
 
-    // Resolve origin with improved error handling
-    const originalId = this.getCachedOrigin(actionId);
+    // Resolve origin with improved retry and fallback
+    let originalId = this.getCachedOrigin(actionId);
     if (!originalId) {
-      // One-shot direct fetch fallback (reduces race where oracle not yet cached)
-      try {
-        const resp = await fetch(`${this.oracleBase}/actions/${idLc}/full`);
-        if (resp.ok) {
-          const json: any = await resp.json();
-          const originIdRaw =
-            json?.origin?.depositId ||
-            json?.origin?.burnId ||
-            json?.action?.originId ||
-            null;
-          if (originIdRaw && typeof originIdRaw === 'string') {
-            this.setCachedOrigin(idLc, originIdRaw);
-          }
-        }
-      } catch (e) {
-        this.logger.debug(
-          `direct origin fetch failed ${actionId}: ${(e as Error).message}`,
-        );
-      }
+      // Enhanced fallback: try multiple approaches
+      originalId = await this.resolveOriginWithRetry(actionId, 3);
     }
-    const finalOrigin = this.getCachedOrigin(actionId);
-    if (!finalOrigin) {
-      this.logger.debug(`originalId unresolved for ${actionId}, skip execute`);
+
+    if (!originalId) {
+      // Final fallback: defer execution and retry later
+      this.logger.debug(
+        `originalId unresolved for ${actionId}, will retry next cycle`,
+      );
+      // Keep action in pending for retry in next cycle
+      const bridgeAddr = String(contract.target);
+      this.pendingActions[idLc] = bridgeAddr.toLowerCase();
       return;
     }
 
@@ -504,12 +508,12 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Validate and normalize origin ID format (should be 32 bytes hex string)
-    const normalizedOrigin = finalOrigin.startsWith('0x')
-      ? finalOrigin
-      : `0x${finalOrigin}`;
+    const normalizedOrigin = originalId.startsWith('0x')
+      ? originalId
+      : `0x${originalId}`;
     if (!normalizedOrigin.match(/^0x[a-fA-F0-9]{64}$/)) {
       this.logger.warn(
-        `Invalid origin ID format for ${actionId}: ${finalOrigin} -> ${normalizedOrigin}`,
+        `Invalid origin ID format for ${actionId}: ${originalId} -> ${normalizedOrigin}`,
       );
       return;
     }
@@ -673,6 +677,65 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
   }
 
   // -------- Origin Resolution & Caching --------
+  private async resolveOriginWithRetry(
+    actionId: string,
+    maxRetries: number,
+  ): Promise<string | null> {
+    const idLc = actionId.toLowerCase();
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        // Try Oracle API
+        const resp = await fetch(`${this.oracleBase}/actions/${idLc}/full`);
+        if (resp.ok) {
+          const json: any = await resp.json();
+          const originIdRaw =
+            json?.origin?.depositId ||
+            json?.origin?.burnId ||
+            json?.action?.originId ||
+            null;
+          if (originIdRaw && typeof originIdRaw === 'string') {
+            this.setCachedOrigin(idLc, originIdRaw);
+            this.logger.debug(
+              `Resolved origin for ${actionId} on attempt ${attempt}: ${originIdRaw}`,
+            );
+            return originIdRaw;
+          }
+        }
+
+        // If API doesn't have it, try alternative endpoints
+        if (attempt === maxRetries) {
+          // Last attempt: try just the action endpoint
+          const actionResp = await fetch(`${this.oracleBase}/actions/${idLc}`);
+          if (actionResp.ok) {
+            const actionJson: any = await actionResp.json();
+            const originId = actionJson?.originId;
+            if (originId && typeof originId === 'string') {
+              this.setCachedOrigin(idLc, originId);
+              this.logger.debug(
+                `Resolved origin from action endpoint for ${actionId}: ${originId}`,
+              );
+              return originId;
+            }
+          }
+        }
+      } catch (e) {
+        this.logger.debug(
+          `Origin fetch attempt ${attempt}/${maxRetries} failed for ${actionId}: ${(e as Error).message}`,
+        );
+      }
+
+      // Wait before retry (exponential backoff)
+      if (attempt < maxRetries) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(1000 * Math.pow(2, attempt - 1), 5000)),
+        );
+      }
+    }
+
+    return null;
+  }
+
   private getCachedOrigin(actionId: string) {
     const id = actionId.toLowerCase();
     const ts = this.originCacheTime.get(id);
