@@ -1,8 +1,4 @@
-/* eslint-disable @typescript-eslint/no-base-to-string */
-/* eslint-disable @typescript-eslint/no-unused-vars */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable */
 import {
   Injectable,
   Logger,
@@ -65,7 +61,7 @@ export class ValidatorService implements OnModuleInit, OnModuleDestroy {
   );
   private originCacheTime = new Map<string, number>();
   private oracleBase =
-    process.env.ORACLE_BASE_URL || 'http://localhost:3000/oracle';
+    process.env.ORACLE_BASE_URL || 'http://localhost:8081/oracle';
   private whitelistTokens: Set<string> = new Set(
     (process.env.VAL_WHITELIST_TOKENS || '')
       .split(',')

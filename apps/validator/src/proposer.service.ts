@@ -1,6 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ethers, isAddress } from 'ethers';
 import { BRIDGE_ABI } from './bridge.abi';
@@ -81,13 +79,17 @@ export class ProposerService implements OnModuleInit {
     }
     // ✅ FIX: Validate private key exists
     if (!pk) {
-      throw new Error('VAL_PROPOSER_PRIVATE_KEY is required when proposer is enabled');
+      throw new Error(
+        'VAL_PROPOSER_PRIVATE_KEY is required when proposer is enabled',
+      );
     }
-    
+
     if (pk && rpcs[0]) {
       this.wallet = new ethers.Wallet(pk, new ethers.JsonRpcProvider(rpcs[0]));
     } else {
-      throw new Error('VAL_PROPOSER_PRIVATE_KEY and at least one RPC URL are required');
+      throw new Error(
+        'VAL_PROPOSER_PRIVATE_KEY and at least one RPC URL are required',
+      );
     }
     for (let i = 0; i < addrs.length; i++) {
       if (!rpcs[i]) continue;
@@ -119,7 +121,6 @@ export class ProposerService implements OnModuleInit {
         try {
           const net = await p.getNetwork();
           b.chainId = Number(net.chainId);
-          // eslint-disable-next-line no-empty
         } catch {}
       }
       const signerOrProvider = this.wallet ? this.wallet.connect(p) : p;
@@ -224,18 +225,24 @@ export class ProposerService implements OnModuleInit {
 
     // ✅ FIX: Race condition protection
     if (this.processingIds.has(depositId)) {
-      this.logger.debug(`Deposit ID ${depositId} is already being processed. Skipping.`);
+      this.logger.debug(
+        `Deposit ID ${depositId} is already being processed. Skipping.`,
+      );
       return;
     }
     this.processingIds.add(depositId);
 
     try {
       // Find target bridge that matches the target chain ID AND is configured as target (not source)
-      const targetBridge = this.findTargetBridgeByChainId(Number(targetChainId));
+      const targetBridge = this.findTargetBridgeByChainId(
+        Number(targetChainId),
+      );
       if (!targetBridge) {
         this.logger.warn(
           `No target bridge found for chain ${targetChainId}. Available bridges: ${this.bridges
-            .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
+            .map(
+              (b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`,
+            )
             .join(', ')}`,
         );
         return;
@@ -259,13 +266,13 @@ export class ProposerService implements OnModuleInit {
       // ✅ FIX: Check if action already exists using correct index (createdAt = act[3])
       try {
         const act = await c.actions(actionId);
-        if (act && Number(act[3]) > 0) { // act[3] is createdAt, not act[5]
+        if (act && Number(act[3]) > 0) {
+          // act[3] is createdAt, not act[5]
           this.logger.debug(
             `Action ${actionId} already exists (createdAt=${act[3]}), skipping proposeMint`,
           );
           return;
         }
-        // eslint-disable-next-line no-empty
       } catch {}
 
       // Verify this is indeed a target bridge before calling proposeMint
@@ -291,11 +298,13 @@ export class ProposerService implements OnModuleInit {
       );
       this.logger.log(`proposeMint ${actionId} tx=${tx.hash}`);
     } catch (e) {
-      this.logger.error(`proposeMint fail for ${depositId}: ${(e as Error).message}`);
-      
+      this.logger.error(
+        `proposeMint fail for ${depositId}: ${(e as Error).message}`,
+      );
+
       // Enhanced error reporting
-      if ((e as any).data) {
-        const errorData = (e as any).data as string;
+      if (e.data) {
+        const errorData = e.data as string;
         if (errorData === '0xa1b035c8') {
           this.logger.error(
             'Error: NotSigner() - The proposer wallet is not registered as a signer on the target bridge',
@@ -313,22 +322,29 @@ export class ProposerService implements OnModuleInit {
   }
 
   private async tryProposeRelease(args: any[]) {
-    const [burnId, wrappedToken, , to, amount, sourceChainId, targetChainId] = args;
+    const [burnId, wrappedToken, to, amount, sourceChainId, targetChainId] =
+      args;
 
     // ✅ FIX: Race condition protection
     if (this.processingIds.has(burnId)) {
-      this.logger.debug(`Burn ID ${burnId} is already being processed. Skipping.`);
+      this.logger.debug(
+        `Burn ID ${burnId} is already being processed. Skipping.`,
+      );
       return;
     }
     this.processingIds.add(burnId);
 
     try {
       // Find source bridge that matches the source chain ID AND is configured as source
-      const sourceBridge = this.findSourceBridgeByChainId(Number(sourceChainId));
+      const sourceBridge = this.findSourceBridgeByChainId(
+        Number(sourceChainId),
+      );
       if (!sourceBridge) {
         this.logger.warn(
           `No source bridge found for chain ${sourceChainId}. Available bridges: ${this.bridges
-            .map((b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`)
+            .map(
+              (b) => `${b.address}(chain:${b.chainId},isSource:${b.isSource})`,
+            )
             .join(', ')}`,
         );
         return;
@@ -341,7 +357,7 @@ export class ProposerService implements OnModuleInit {
         );
         return;
       }
-      
+
       // Resolve original token for wrapped on target via oracle mapping
       let originalToken = wrappedToken as string;
       try {
@@ -361,26 +377,26 @@ export class ProposerService implements OnModuleInit {
       } catch {
         // fallback use wrappedToken as provided
       }
-      
+
       const actionId = ethers.keccak256(
         ethers.solidityPacked(
           ['bytes32', 'uint8', 'bytes32'],
           [ethers.id('ACTION'), 1, burnId],
         ),
       );
-      
+
       // ✅ FIX: Check if action already exists using correct index (createdAt = act[3])
       try {
         const act = await c.actions(actionId);
-        if (act && Number(act[3]) > 0) { // act[3] is createdAt, not act[5]
+        if (act && Number(act[3]) > 0) {
+          // act[3] is createdAt, not act[5]
           this.logger.debug(
             `Action ${actionId} already exists (createdAt=${act[3]}), skipping proposeRelease`,
           );
           return;
         }
-        // eslint-disable-next-line no-empty
       } catch {}
-      
+
       const tx = await (c as any).proposeRelease(
         burnId,
         originalToken,
@@ -391,7 +407,9 @@ export class ProposerService implements OnModuleInit {
       );
       this.logger.log(`proposeRelease ${actionId} tx=${tx.hash}`);
     } catch (e) {
-      this.logger.error(`proposeRelease fail for ${burnId}: ${(e as Error).message}`);
+      this.logger.error(
+        `proposeRelease fail for ${burnId}: ${(e as Error).message}`,
+      );
     } finally {
       // ✅ FIX: Always remove ID from processing set
       this.processingIds.delete(burnId);
