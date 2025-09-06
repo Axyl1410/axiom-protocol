@@ -102,46 +102,119 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private watchdogInterval?: NodeJS.Timeout;
   private scanInterval?: NodeJS.Timeout;
-  private statePath = require('path').join(process.cwd(), 'oracle-state.json');
+  private stateLocks = new Map<string, Promise<void>>();
 
-  constructor(private readonly prisma: PrismaService) {
-    this.loadState();
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
-  // State persistence for incremental scanning
-  private loadState() {
+  // Load lastBlock directly from database for each bridge config
+  private async loadLastBlockFromDB(
+    bridgeAddress: string,
+    chainId: number,
+  ): Promise<number | undefined> {
     try {
-      if (require('fs').existsSync(this.statePath)) {
-        const data = JSON.parse(
-          require('fs').readFileSync(this.statePath, 'utf-8'),
-        );
-        // Merge lastBlock info with configs after they're loaded
-        this.savedState = data || {};
-      }
+      const deployment = await this.prisma.bridgeDeployment.findUnique({
+        where: {
+          bridgeAddress_chainId: {
+            bridgeAddress: bridgeAddress.toLowerCase(),
+            chainId: chainId,
+          },
+        },
+      });
+      return deployment?.lastBlock || undefined;
     } catch (e) {
-      this.logger.warn(`Failed to load state: ${(e as Error).message}`);
-    }
-  }
-
-  private persistState() {
-    try {
-      const state = this.contracts.reduce((acc, cfg) => {
-        acc[cfg.address.toLowerCase()] = {
-          lastBlock: cfg.lastBlock || 0,
-          chainId: cfg.chainId,
-        };
-        return acc;
-      }, {} as any);
-      require('fs').writeFileSync(
-        this.statePath,
-        JSON.stringify(state, null, 2),
+      this.logger.warn(
+        `Failed to load lastBlock for ${bridgeAddress}:${chainId}: ${(e as Error).message}`,
       );
-    } catch (e) {
-      this.logger.warn(`Failed to persist state: ${(e as Error).message}`);
+      return undefined;
     }
   }
 
-  private savedState: any = {};
+  // Thread-safe state update with locking
+  private async updateLastBlockSafely(cfg: BridgeConfig, newBlock: number) {
+    const key = `${cfg.address.toLowerCase()}:${cfg.chainId}`;
+
+    // Wait for any pending update to complete
+    if (this.stateLocks.has(key)) {
+      await this.stateLocks.get(key);
+    }
+
+    const updatePromise = this.doUpdateLastBlock(cfg, newBlock);
+    this.stateLocks.set(key, updatePromise);
+
+    try {
+      await updatePromise;
+    } finally {
+      this.stateLocks.delete(key);
+    }
+  }
+
+  private async doUpdateLastBlock(cfg: BridgeConfig, newBlock: number) {
+    try {
+      await this.prisma.bridgeDeployment.upsert({
+        where: {
+          bridgeAddress_chainId: {
+            bridgeAddress: cfg.address.toLowerCase(),
+            chainId: cfg.chainId,
+          },
+        },
+        update: {
+          lastBlock: newBlock,
+          isSourceChain: cfg.isSourceChain,
+          updatedAt: new Date(),
+        },
+        create: {
+          id: `${cfg.address.toLowerCase()}:${cfg.chainId}`,
+          bridgeAddress: cfg.address.toLowerCase(),
+          chainId: cfg.chainId,
+          isSourceChain: cfg.isSourceChain,
+          lastBlock: newBlock,
+        },
+      });
+      cfg.lastBlock = newBlock;
+    } catch (e) {
+      this.logger.error(
+        `Failed to update lastBlock for ${cfg.address}:${cfg.chainId}: ${(e as Error).message}`,
+      );
+      throw e;
+    }
+  }
+
+  private async persistStateTooDB() {
+    try {
+      // Use atomic transaction for all updates
+      await this.prisma.$transaction(async (tx) => {
+        for (const cfg of this.contracts) {
+          if (cfg.lastBlock !== undefined) {
+            await tx.bridgeDeployment.upsert({
+              where: {
+                bridgeAddress_chainId: {
+                  bridgeAddress: cfg.address.toLowerCase(),
+                  chainId: cfg.chainId,
+                },
+              },
+              update: {
+                lastBlock: cfg.lastBlock,
+                isSourceChain: cfg.isSourceChain,
+                updatedAt: new Date(),
+              },
+              create: {
+                id: `${cfg.address.toLowerCase()}:${cfg.chainId}`,
+                bridgeAddress: cfg.address.toLowerCase(),
+                chainId: cfg.chainId,
+                isSourceChain: cfg.isSourceChain,
+                lastBlock: cfg.lastBlock,
+              },
+            });
+          }
+        }
+      });
+    } catch (e) {
+      this.logger.error(
+        `Failed to persist state to DB: ${(e as Error).message}`,
+      );
+      throw e; // Re-throw to ensure caller knows about the failure
+    }
+  }
 
   // ---------------- Helper Normalizers ----------------
   private lc(v: any): string {
@@ -193,10 +266,16 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       }
       this.contracts.push(cfg);
 
-      // Load saved lastBlock from state
-      const savedCfg = this.savedState[cfg.address.toLowerCase()];
-      if (savedCfg?.lastBlock) {
-        cfg.lastBlock = savedCfg.lastBlock;
+      // Load saved lastBlock directly from database
+      const lastBlock = await this.loadLastBlockFromDB(
+        cfg.address,
+        cfg.chainId,
+      );
+      if (lastBlock !== undefined) {
+        cfg.lastBlock = lastBlock;
+        this.logger.log(
+          `Loaded lastBlock ${lastBlock} for ${cfg.address}:${cfg.chainId}`,
+        );
       }
     }
 
@@ -223,12 +302,43 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     ).unref();
   }
 
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.logger.log('Oracle service shutting down...');
     this.stopped = true;
+
+    // Stop all intervals first
+    if (this.watchdogInterval) {
+      clearInterval(this.watchdogInterval);
+      this.watchdogInterval = undefined;
+    }
+    if (this.scanInterval) {
+      clearInterval(this.scanInterval);
+      this.scanInterval = undefined;
+    }
+
+    // Wait for all pending state updates to complete
+    this.logger.log('Waiting for pending state updates to complete...');
+    const pendingUpdates = Array.from(this.stateLocks.values());
+    if (pendingUpdates.length > 0) {
+      await Promise.allSettled(pendingUpdates);
+    }
+
+    // Persist final state and wait for completion
+    this.logger.log('Persisting final state to database...');
+    try {
+      await this.persistStateTooDB();
+      this.logger.log('State successfully persisted to database');
+    } catch (err) {
+      this.logger.error('Failed to persist state on destroy:', err);
+      throw err; // Re-throw to ensure shutdown fails if state can't be saved
+    }
+
+    // Finally destroy providers
+    this.logger.log('Destroying RPC providers...');
     Object.values(this.providers).forEach((p) => p.destroy?.());
-    if (this.watchdogInterval) clearInterval(this.watchdogInterval);
-    if (this.scanInterval) clearInterval(this.scanInterval);
-    this.persistState();
+    this.providers = {};
+
+    this.logger.log('Oracle service shutdown complete');
   }
 
   private providerKey(cfg: BridgeConfig) {
@@ -256,7 +366,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Persist state after scanning
-    this.persistState();
+    await this.persistStateTooDB();
   }
 
   private async scanBridgeEvents(cfg: BridgeConfig) {
@@ -331,8 +441,8 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Update lastBlock
-    cfg.lastBlock = latest;
+    // Update lastBlock safely
+    await this.updateLastBlockSafely(cfg, latest);
   }
 
   private async processScannedEvent(
@@ -474,15 +584,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
             );
           }
         }
-        await this.prisma.bridgeDeployment.update({
-          where: {
-            bridgeAddress_chainId: {
-              bridgeAddress: cfg.address.toLowerCase(),
-              chainId: cfg.chainId,
-            },
-          },
-          data: { lastBlock: to },
-        });
+        await this.updateLastBlockSafely(cfg, to);
       }
     } catch (e) {
       this.logger.error('Backfill failed', e as any);
@@ -601,19 +703,13 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
     const handler = async (eventName: string, args: any[]) => {
       const evt = args[args.length - 1];
       await this.handleParsedEvent(cfg, eventName, args, evt);
-      // update lastBlock optimistically
+      // update lastBlock safely
       if (evt?.blockNumber !== undefined) {
-        try {
-          await this.prisma.bridgeDeployment.update({
-            where: {
-              bridgeAddress_chainId: {
-                bridgeAddress: cfg.address.toLowerCase(),
-                chainId: cfg.chainId,
-              },
-            },
-            data: { lastBlock: evt.blockNumber },
-          });
-        } catch {}
+        await this.updateLastBlockSafely(cfg, evt.blockNumber).catch((err) => {
+          this.logger.warn(
+            `Failed to update lastBlock for live event: ${err.message}`,
+          );
+        });
       }
     };
     contract.on('Locked', (...a) => handler('Locked', a));
@@ -1367,15 +1463,7 @@ export class OracleService implements OnModuleInit, OnModuleDestroy {
       try {
         const provider = this.getProvider(cfg);
         const latest = await provider.getBlockNumber();
-        await this.prisma.bridgeDeployment.update({
-          where: {
-            bridgeAddress_chainId: {
-              bridgeAddress: this.lc(cfg.address),
-              chainId: cfg.chainId,
-            },
-          },
-          data: { lastBlock: latest },
-        });
+        await this.updateLastBlockSafely(cfg, latest);
       } catch (e) {
         this.logger.error('watchdogTick item', e as any);
       }
