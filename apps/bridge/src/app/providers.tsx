@@ -31,7 +31,7 @@ export function Providers({ children, themeProps }: ProvidersProps) {
     (path: string) => {
       router.push(path as any);
     },
-    [router]
+    [router],
   );
 
   return (

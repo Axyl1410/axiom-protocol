@@ -7,10 +7,10 @@ import { siteConfig } from "@/config/site";
 export function Footer() {
   return (
     <footer className="relative">
-      <div className="relative bg-gradient-to-b from-transparent to-black/40 px-8 pb-5 pt-2 sm:pt-0">
-        <div className="flex max-w-[1280px] mx-auto flex-col items-center justify-between gap-8 sm:flex-row sm:gap-10">
+      <div className="relative bg-gradient-to-b from-transparent to-black/40 px-6 pt-2 pb-5 sm:pt-0">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-8 px-6 sm:flex-row sm:gap-10">
           <div className="flex items-center justify-center">
-            <div className="gap-1 flex sm:block text-lg font-medium sm:text-xl">
+            <div className="flex gap-1 text-lg font-medium sm:block sm:text-xl">
               <div>Go interchain</div>
               <div>with Axiom</div>
             </div>
@@ -63,7 +63,7 @@ export function Footer() {
                   className="flex items-center capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
-                  <div className="mr-3 mt-1 w-4">
+                  <div className="mt-1 mr-3 w-4">
                     <svg viewBox="0 0 71 55" xmlns="http://www.w3.org/2000/svg">
                       <g clipPath="url(#discord-logo-clip)">
                         <g

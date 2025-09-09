@@ -4,6 +4,8 @@ import { Button } from "@heroui/button";
 import { Skeleton } from "@heroui/skeleton";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 
+import { EmojiAvatar } from "./emoji-avatar";
+
 export default function WalletConnect() {
   return (
     <ConnectButton.Custom>
@@ -55,6 +57,9 @@ export default function WalletConnect() {
                 <Button
                   color="primary"
                   size="sm"
+                  startContent={
+                    <EmojiAvatar address={account.address} size={20} />
+                  }
                   type="button"
                   onPress={openAccountModal}
                 >
