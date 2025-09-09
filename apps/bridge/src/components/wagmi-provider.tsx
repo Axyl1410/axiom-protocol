@@ -8,6 +8,7 @@ import {
 } from "@rainbow-me/rainbowkit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
+import { useMemo } from "react";
 import { WagmiProvider } from "wagmi";
 import { mainnet } from "wagmi/chains";
 
@@ -18,18 +19,21 @@ const config = getDefaultConfig({
   ssr: true, // If your dApp uses server side rendering (SSR)
 });
 
+// Move QueryClient outside component to prevent re-creation
 const queryClient = new QueryClient();
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
 
+  // Memoize the rainbow theme to prevent re-renders
+  const rainbowTheme = useMemo(() => {
+    return theme === "dark" ? darkTheme() : lightTheme();
+  }, [theme]);
+
   return (
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider
-          modalSize="compact"
-          theme={theme === "dark" ? darkTheme() : lightTheme()}
-        >
+        <RainbowKitProvider modalSize="compact" theme={rainbowTheme}>
           {children}
         </RainbowKitProvider>
       </QueryClientProvider>

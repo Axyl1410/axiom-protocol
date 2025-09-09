@@ -1,4 +1,5 @@
 import { Link } from "@heroui/link";
+import NextLink from "next/link";
 
 import { GithubIcon, HeartFilledIcon } from "@/components/icons";
 import { siteConfig } from "@/config/site";
@@ -20,24 +21,20 @@ export function Footer() {
               style={{ gridTemplateColumns: "auto auto auto" }}
             >
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://docs.hyperlane.xyz"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div>Docs</div>
-                </a>
+                </NextLink>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://hyperlane.xyz/terms-of-service"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div>Terms</div>
-                </a>
+                </NextLink>
               </li>
               <li>
                 <Link isExternal aria-label="Sponsor">
@@ -45,31 +42,26 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://www.hyperlane.xyz"
-                  rel="noreferrer"
+                  href="/"
                   target="_blank"
                 >
                   <div>Homepage</div>
-                </a>
+                </NextLink>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://hyperlane.xyz/privacy-policy"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div>Privacy</div>
-                </a>
+                </NextLink>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://discord.gg/VK9ZUy3aTV"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div className="mr-3 mt-1 w-4">
                     <svg viewBox="0 0 71 55" xmlns="http://www.w3.org/2000/svg">
@@ -86,27 +78,23 @@ export function Footer() {
                       </defs>
                     </svg>
                   </div>
-                </a>
+                </NextLink>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://explorer.hyperlane.xyz"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div>Explorer</div>
-                </a>
+                </NextLink>
               </li>
               <li>
-                <a
+                <NextLink
                   className="flex items-center capitalize underline-offset-2 hover:underline"
-                  href="https://github.com/search?q=org:hyperlane-xyz+label:bounty+is:open+is:issue&amp;type=issues&amp;s=&amp;o=desc"
-                  rel="noreferrer"
-                  target="_blank"
+                  href="/"
                 >
                   <div>Bounty</div>
-                </a>
+                </NextLink>
               </li>
               <li>
                 <Link
