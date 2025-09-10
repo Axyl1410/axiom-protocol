@@ -1,103 +1,220 @@
-import Image from "next/image";
+"use client";
+
+import CombinedChart from "@/components/combined-chart";
+import DashboardHeader from "@/components/dashboard-header";
+import { LoadingCard } from "@/components/loading-card";
+import ModernChartContainer from "@/components/modern-chart-container";
+import ModernStatsCard from "@/components/modern-stats-card";
+import MonthlyChart from "@/components/monthly-chart";
+import StatsPieChart from "@/components/stats-pie-chart";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Activity,
+  BarChart3,
+  Calendar,
+  Filter,
+  Flame,
+  Lock,
+  PieChart,
+  TrendingUp,
+} from "lucide-react";
+import { Suspense, useState } from "react";
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    // Simulate refresh delay
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    setIsRefreshing(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
+      {/* Modern Header */}
+      <DashboardHeader onRefresh={handleRefresh} isRefreshing={isRefreshing} />
+
+      {/* Hero Section */}
+      <section className="relative py-12 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-r from-primary/5 via-transparent to-chart-2/5"></div>
+        <div className="absolute inset-0">
+          <div className="absolute top-0 left-1/4 w-96 h-96 bg-gradient-radial from-primary/10 to-transparent rounded-full -translate-y-48"></div>
+          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-gradient-radial from-chart-2/10 to-transparent rounded-full translate-y-48"></div>
+        </div>
+
+        <div className="container mx-auto px-4 relative z-10">
+          <div className="text-center space-y-6">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20">
+              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+              <span className="text-sm font-medium">Real-time Analytics</span>
+            </div>
+
+            <h1 className="text-5xl font-bold bg-gradient-to-r from-foreground via-primary to-chart-2 bg-clip-text text-transparent">
+              Protocol Analytics
+            </h1>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+              Monitor, analyze, and track your protocol&apos;s performance with
+              real-time insights and advanced analytics.
+            </p>
+
+            <div className="flex items-center justify-center gap-4 mt-8">
+              <Button className="bg-gradient-to-r from-primary to-chart-2 hover:opacity-90 transition-opacity">
+                <BarChart3 className="h-4 w-4 mr-2" />
+                View Analytics
+              </Button>
+              <Button variant="outline">
+                <Calendar className="h-4 w-4 mr-2" />
+                Export Report
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content */}
+      <main className="container mx-auto px-4 pb-12">
+        <div className="space-y-12">
+          {/* Stats Overview */}
+          <section className="space-y-6 pt-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-3xl font-bold bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent">
+                Key Metrics
+              </h2>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="flex items-center gap-1">
+                  <Activity className="h-3 w-3" />
+                  Live Updates
+                </Badge>
+                <Button variant="outline" size="sm">
+                  <Filter className="h-4 w-4 mr-2" />
+                  Filter
+                </Button>
+              </div>
+            </div>
+
+            <Suspense fallback={<LoadingCard />}>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <ModernStatsCard
+                  title="Total Locked"
+                  value="20.00 ETH"
+                  subtitle="2 transactions"
+                  icon={<Lock className="h-5 w-5" />}
+                  variant="success"
+                  trend={{ value: "+12.5%", isPositive: true }}
+                />
+                <ModernStatsCard
+                  title="Total Burned"
+                  value="10.00 ETH"
+                  subtitle="1 transaction"
+                  icon={<Flame className="h-5 w-5" />}
+                  variant="destructive"
+                  trend={{ value: "+8.2%", isPositive: true }}
+                />
+                <ModernStatsCard
+                  title="Net Locked"
+                  value="10.00 ETH"
+                  subtitle="Locked - Burned"
+                  icon={<TrendingUp className="h-5 w-5" />}
+                  variant="default"
+                  trend={{ value: "+4.3%", isPositive: true }}
+                />
+                <ModernStatsCard
+                  title="Total Transactions"
+                  value="3"
+                  subtitle="All operations"
+                  icon={<Activity className="h-5 w-5" />}
+                  variant="warning"
+                  trend={{ value: "+15.7%", isPositive: true }}
+                />
+              </div>
+            </Suspense>
+          </section>
+
+          {/* Main Analytics */}
+          <section className="space-y-6">
+            <h2 className="text-3xl font-bold bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent">
+              Analytics Dashboard
+            </h2>
+
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 auto-rows-fr">
+              {/* Combined Chart - Takes 2 columns */}
+              <div className="xl:col-span-2 h-full">
+                <Suspense fallback={<LoadingCard />}>
+                  <ModernChartContainer
+                    title="Lock vs Burn Comparison"
+                    subtitle="Real-time comparison of locked and burned tokens"
+                    variant="gradient"
+                    isLoading={isRefreshing}
+                    className="h-full"
+                  >
+                    <CombinedChart />
+                  </ModernChartContainer>
+                </Suspense>
+              </div>
+
+              {/* Pie Chart - Takes 1 column */}
+              <div className="xl:col-span-1 h-full">
+                <Suspense fallback={<LoadingCard />}>
+                  <ModernChartContainer
+                    title="Distribution"
+                    subtitle="Token allocation overview"
+                    variant="glass"
+                    isLoading={isRefreshing}
+                    className="h-full"
+                  >
+                    <StatsPieChart />
+                  </ModernChartContainer>
+                </Suspense>
+              </div>
+            </div>
+          </section>
+
+          {/* Monthly Trends */}
+          <section className="space-y-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-3xl font-bold bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent">
+                Monthly Trends
+              </h2>
+              <Badge variant="secondary" className="flex items-center gap-1">
+                <PieChart className="h-3 w-3" />
+                Detailed Analysis
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 auto-rows-fr">
+              <div className="h-full">
+                <Suspense fallback={<LoadingCard />}>
+                  <ModernChartContainer
+                    title="Monthly Locked"
+                    subtitle="Tokens locked by month"
+                    variant="default"
+                    isLoading={isRefreshing}
+                    className="h-full"
+                  >
+                    <MonthlyChart type="lock" />
+                  </ModernChartContainer>
+                </Suspense>
+              </div>
+
+              <div className="h-full">
+                <Suspense fallback={<LoadingCard />}>
+                  <ModernChartContainer
+                    title="Monthly Burned"
+                    subtitle="Tokens burned by month"
+                    variant="default"
+                    isLoading={isRefreshing}
+                    className="h-full"
+                  >
+                    <MonthlyChart type="burn" />
+                  </ModernChartContainer>
+                </Suspense>
+              </div>
+            </div>
+          </section>
         </div>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
   );
 }
