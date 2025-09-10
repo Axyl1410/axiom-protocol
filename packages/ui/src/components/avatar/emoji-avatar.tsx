@@ -22,14 +22,14 @@ export function EmojiAvatar({
       style={{
         width: `${size}px`,
         height: `${size}px`,
-        backgroundColor: avatar.color,
+        backgroundColor: avatar?.color || "#9BA1A4",
         fontSize: `${emojiSize}px`,
         lineHeight: 1,
       }}
       title={`Avatar for ${address}`}
     >
       <span aria-label="wallet avatar" role="img">
-        {avatar.emoji}
+        {avatar?.emoji || "🐼"}
       </span>
     </div>
   );

@@ -3,8 +3,8 @@
 import { Button } from "@heroui/button";
 import { Skeleton } from "@heroui/skeleton";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-
-import { EmojiAvatar } from "./emoji-avatar";
+import { EmojiAvatar } from "@repo/ui";
+import Image from "next/image";
 
 export default function WalletConnect() {
   return (
@@ -58,12 +58,22 @@ export default function WalletConnect() {
                   color="primary"
                   size="sm"
                   startContent={
-                    <EmojiAvatar address={account.address} size={20} />
+                    account.ensAvatar ? (
+                      <Image
+                        alt="ENS Avatar"
+                        className="h-5 w-5 rounded-full"
+                        height={20}
+                        src={account.ensAvatar}
+                        width={20}
+                      />
+                    ) : (
+                      <EmojiAvatar address={account.address} size={20} />
+                    )
                   }
                   type="button"
                   onPress={openAccountModal}
                 >
-                  {account.displayName}
+                  {account.ensName || account.displayName}
                 </Button>
               );
             })()}
