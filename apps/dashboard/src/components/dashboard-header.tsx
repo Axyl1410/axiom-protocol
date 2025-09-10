@@ -1,17 +1,9 @@
 "use client";
 
+import { LogoWithText } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Activity,
-  BarChart3,
-  Bell,
-  Moon,
-  RefreshCw,
-  Settings,
-  Sun,
-  TrendingUp,
-} from "lucide-react";
+import { Bell, Moon, RefreshCw, Settings, Sun, TrendingUp } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
 
@@ -29,49 +21,39 @@ export default function DashboardHeader({
 
   return (
     <header className="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-xl">
-      <div className="container mx-auto px-4 py-4">
-        <div className="flex items-center justify-between">
+      <div className="container mx-auto px-2 sm:px-4 py-3 sm:py-4">
+        <div className="flex items-center justify-between gap-2">
           {/* Logo & Title */}
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-3">
-              <div className="relative">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-chart-2 flex items-center justify-center shadow-lg">
-                  <BarChart3 className="h-6 w-6 text-primary-foreground" />
-                </div>
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 rounded-full animate-pulse"></div>
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-foreground via-primary to-chart-2 bg-clip-text text-transparent">
-                  Pione Protocol
-                </h1>
-                <p className="text-sm text-muted-foreground flex items-center gap-1">
-                  <Activity className="h-3 w-3" />
-                  Analytics Dashboard
-                </p>
-              </div>
-            </div>
+          <div className="flex items-center space-x-2 sm:space-x-4 min-w-0">
+            <LogoWithText />
           </div>
 
-          {/* Stats Pills */}
-          <div className="hidden lg:flex items-center space-x-3">
+          {/* Stats Pills - Hidden on mobile */}
+          <div className="hidden xl:flex items-center space-x-3 flex-shrink-0">
             <Badge
               variant="secondary"
-              className="flex items-center gap-1.5 px-3 py-1.5"
+              className="flex items-center gap-1.5 px-2 lg:px-3 py-1.5"
             >
               <TrendingUp className="h-3 w-3 text-green-500" />
-              <span className="text-xs font-medium">+12.5% This Month</span>
+              <span className="text-xs font-medium hidden lg:inline">
+                +12.5% This Month
+              </span>
+              <span className="text-xs font-medium lg:hidden">+12.5%</span>
             </Badge>
             <Badge
               variant="outline"
-              className="flex items-center gap-1.5 px-3 py-1.5"
+              className="flex items-center gap-1.5 px-2 lg:px-3 py-1.5"
             >
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-              <span className="text-xs font-medium">Live Data</span>
+              <span className="text-xs font-medium hidden lg:inline">
+                Live Data
+              </span>
+              <span className="text-xs font-medium lg:hidden">Live</span>
             </Badge>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-1 sm:space-x-3 flex-shrink-0">
             {/* Refresh Button */}
             <Button
               variant="outline"
@@ -99,8 +81,8 @@ export default function DashboardHeader({
               )}
             </Button>
 
-            {/* Settings */}
-            <Button variant="outline" size="sm">
+            {/* Settings - Hidden on mobile */}
+            <Button variant="outline" size="sm" className="hidden sm:flex">
               <Settings className="h-4 w-4" />
             </Button>
 

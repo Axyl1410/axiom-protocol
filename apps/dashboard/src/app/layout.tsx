@@ -21,6 +21,10 @@ export const metadata: Metadata = {
   description:
     "Monitor and analyze Pione Protocol statistics with real-time insights",
   keywords: ["blockchain", "analytics", "dashboard", "DeFi", "protocol"],
+  icons: {
+    icon: "/icon.png",
+    apple: "/icon.png",
+  },
 };
 
 export default function RootLayout({

@@ -1,19 +1,19 @@
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
 }
 
 // Utility functions for converting and formatting values
 export function formatEthValue(value: string | number): string {
-  const numValue = typeof value === 'string' ? parseFloat(value) : value;
-  
-  if (numValue === 0) return '0 ETH';
-  
+  const numValue = typeof value === "string" ? parseFloat(value) : value;
+
+  if (numValue === 0) return "0 ETH";
+
   // Convert from Wei to ETH (divide by 10^18)
   const ethValue = numValue / Math.pow(10, 18);
-  
+
   if (ethValue >= 1e9) {
     return `${(ethValue / 1e9).toFixed(2)}B ETH`;
   } else if (ethValue >= 1e6) {
@@ -28,10 +28,10 @@ export function formatEthValue(value: string | number): string {
 }
 
 export function formatLargeNumber(value: string | number): string {
-  const numValue = typeof value === 'string' ? parseFloat(value) : value;
-  
-  if (numValue === 0) return '0';
-  
+  const numValue = typeof value === "string" ? parseFloat(value) : value;
+
+  if (numValue === 0) return "0";
+
   if (numValue >= 1e9) {
     return `${(numValue / 1e9).toFixed(2)}B`;
   } else if (numValue >= 1e6) {

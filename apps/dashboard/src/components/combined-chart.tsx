@@ -70,14 +70,28 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
 
         // Combine the data
         const months = [
-          "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+          "Jan",
+          "Feb",
+          "Mar",
+          "Apr",
+          "May",
+          "Jun",
+          "Jul",
+          "Aug",
+          "Sep",
+          "Oct",
+          "Nov",
+          "Dec",
         ];
 
         const combinedData = months.map((month, index) => {
           const monthNumber = index + 1;
-          const lockEntry = lockData.find((item: ChartDataItem) => item.monthNumber === monthNumber);
-          const burnEntry = burnData.find((item: ChartDataItem) => item.monthNumber === monthNumber);
+          const lockEntry = lockData.find(
+            (item: ChartDataItem) => item.monthNumber === monthNumber
+          );
+          const burnEntry = burnData.find(
+            (item: ChartDataItem) => item.monthNumber === monthNumber
+          );
 
           return {
             month,
@@ -104,7 +118,11 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
   const totalBurned = lockData.reduce((sum, item) => sum + item.burned, 0);
 
   // Custom tooltip
-  const CustomTooltip = ({ active, payload, label }: {
+  const CustomTooltip = ({
+    active,
+    payload,
+    label,
+  }: {
     active?: boolean;
     payload?: Array<{
       name: string;
@@ -115,10 +133,10 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
   }) => {
     if (active && payload && payload.length) {
       return (
-        <div className="bg-popover border border-border rounded-lg shadow-lg p-3">
-          <p className="font-medium">{`${label} ${selectedYear}`}</p>
+        <div className="bg-popover border border-border rounded-lg shadow-lg p-2">
+          <p className="font-medium text-xs">{`${label} ${selectedYear}`}</p>
           {payload.map((entry, index: number) => (
-            <p key={index} style={{ color: entry.color }}>
+            <p key={index} style={{ color: entry.color }} className="text-xs">
               {`${entry.name}: ${formatChartValue(entry.value)} ETH`}
             </p>
           ))}
@@ -131,14 +149,22 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
   if (loading) {
     return (
       <div className="flex-1 flex flex-col space-y-4">
+        <div className="h-6 bg-muted rounded animate-pulse w-3/4"></div>
         <div className="flex items-center justify-between">
-          <div className="h-6 bg-muted rounded animate-pulse w-32"></div>
           <div className="flex space-x-2">
             <div className="h-8 bg-muted rounded animate-pulse w-20"></div>
             <div className="h-8 bg-muted rounded animate-pulse w-20"></div>
           </div>
+          <div className="h-8 bg-muted rounded animate-pulse w-20"></div>
         </div>
         <div className="flex-1 bg-muted rounded animate-pulse min-h-80"></div>
+        <div className="pt-4 border-t space-y-2">
+          <div className="grid grid-cols-3 gap-4">
+            <div className="h-4 bg-muted rounded animate-pulse"></div>
+            <div className="h-4 bg-muted rounded animate-pulse"></div>
+            <div className="h-4 bg-muted rounded animate-pulse"></div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -156,8 +182,17 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
 
   const ChartComponent = chartType === "line" ? LineChart : BarChart;
 
+  // Debug: Log the data
+  console.log("CombinedChart data:", lockData);
+  console.log("Total locked:", totalLocked, "Total burned:", totalBurned);
+
   return (
     <div className="flex-1 flex flex-col space-y-4">
+      {/* Debug Info */}
+      <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded border">
+        Data points: {lockData.length} | Sep values: locked={lockData.find(d => d.month === 'Sep')?.locked}, burned={lockData.find(d => d.month === 'Sep')?.burned}
+      </div>
+
       {/* Controls */}
       <div className="flex items-center justify-between">
         <div className="flex space-x-2">
@@ -200,15 +235,17 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
             <XAxis
               dataKey="month"
               className="text-sm"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 10 }}
             />
             <YAxis
               className="text-sm"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 10 }}
               tickFormatter={(value) => formatChartValue(value)}
+              domain={['dataMin - 1', 'dataMax + 1']}
+              allowDataOverflow={false}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Legend />
+            <Legend wrapperStyle={{ fontSize: '11px' }} />
             {chartType === "line" ? (
               <>
                 <Line
@@ -216,18 +253,20 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
                   dataKey="locked"
                   stroke="#22c55e"
                   strokeWidth={2}
-                  dot={{ r: 4 }}
-                  activeDot={{ r: 6 }}
+                  dot={{ r: 3, fill: "#22c55e" }}
+                  activeDot={{ r: 5, fill: "#22c55e" }}
                   name="Locked (ETH)"
+                  connectNulls={false}
                 />
                 <Line
                   type="monotone"
                   dataKey="burned"
                   stroke="#ef4444"
                   strokeWidth={2}
-                  dot={{ r: 4 }}
-                  activeDot={{ r: 6 }}
+                  dot={{ r: 3, fill: "#ef4444" }}
+                  activeDot={{ r: 5, fill: "#ef4444" }}
                   name="Burned (ETH)"
+                  connectNulls={false}
                 />
               </>
             ) : (
@@ -237,12 +276,14 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
                   fill="#22c55e"
                   name="Locked (ETH)"
                   radius={[4, 4, 0, 0]}
+                  minPointSize={2}
                 />
                 <Bar
                   dataKey="burned"
                   fill="#ef4444"
                   name="Burned (ETH)"
                   radius={[4, 4, 0, 0]}
+                  minPointSize={2}
                 />
               </>
             )}
@@ -255,15 +296,21 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
         <div className="grid grid-cols-3 gap-4 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">Total Locked:</span>
-            <Badge variant="secondary">{formatChartValue(totalLocked)} ETH</Badge>
+            <Badge variant="secondary">
+              {formatChartValue(totalLocked)} ETH
+            </Badge>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Total Burned:</span>
-            <Badge variant="destructive">{formatChartValue(totalBurned)} ETH</Badge>
+            <Badge variant="destructive">
+              {formatChartValue(totalBurned)} ETH
+            </Badge>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Net Locked:</span>
-            <Badge variant="outline">{formatChartValue(totalLocked - totalBurned)} ETH</Badge>
+            <Badge variant="outline">
+              {formatChartValue(totalLocked - totalBurned)} ETH
+            </Badge>
           </div>
         </div>
       </div>

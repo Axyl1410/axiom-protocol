@@ -46,8 +46,12 @@ export default function StatsPieChart() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="w-32 h-32 bg-muted rounded-full animate-pulse"></div>
+      <div className="flex-1 flex flex-col space-y-4">
+        <div className="h-6 bg-muted rounded animate-pulse w-3/4"></div>
+        <div className="flex-1 bg-muted rounded animate-pulse min-h-80"></div>
+        <div className="pt-4 border-t space-y-2">
+          <div className="h-4 bg-muted rounded animate-pulse w-1/2"></div>
+        </div>
       </div>
     );
   }
@@ -56,8 +60,10 @@ export default function StatsPieChart() {
     return (
       <div className="flex-1 flex items-center justify-center">
         <div className="text-center space-y-2">
-          <p className="text-destructive font-medium">Error Loading Data</p>
-          <p className="text-destructive text-sm">{error || "No data available"}</p>
+          <p className="text-destructive font-medium">Error Loading Chart</p>
+          <p className="text-destructive text-sm">
+            {error || "No data available"}
+          </p>
         </div>
       </div>
     );
@@ -101,11 +107,13 @@ export default function StatsPieChart() {
       const data = payload[0].payload;
       const percentage = (data.value / (lockedEth + burnedEth)) * 100;
       return (
-        <div className="bg-popover border border-border rounded-lg shadow-lg p-3">
-          <p className="font-medium">{data.name}</p>
-          <p className="text-sm">
-            <span className="font-medium">{formatEthValue((data.value * Math.pow(10, 18)).toString())}</span> (
-            {data.count} txs)
+        <div className="bg-popover border border-border rounded-lg shadow-lg p-2">
+          <p className="font-medium text-xs">{data.name}</p>
+          <p className="text-xs">
+            <span className="font-medium">
+              {formatEthValue((data.value * Math.pow(10, 18)).toString())}
+            </span>{" "}
+            ({data.count} txs)
           </p>
           <p className="text-xs text-muted-foreground">
             {formatPercentage(percentage)} of total
@@ -118,6 +126,11 @@ export default function StatsPieChart() {
 
   return (
     <div className="flex-1 flex flex-col space-y-4">
+      {/* Debug Info */}
+      <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded border">
+        Total data: {pieData.length} categories | Locked: {lockedEth.toFixed(2)} ETH, Burned: {burnedEth.toFixed(2)} ETH
+      </div>
+
       {/* Chart */}
       <div className="flex-1 min-h-80">
         <ResponsiveContainer width="100%" height="100%">
@@ -126,22 +139,27 @@ export default function StatsPieChart() {
               data={pieData}
               cx="50%"
               cy="50%"
-              outerRadius={100}
+              outerRadius={120}
               fill="#8884d8"
               dataKey="value"
               label={({ name, percent }) =>
                 `${name} ${(percent * 100).toFixed(0)}%`
               }
+              labelLine={false}
+              style={{ fontSize: '12px' }}
             >
               {pieData.map((entry, index) => (
                 <Cell
                   key={`cell-${index}`}
                   fill={COLORS[index % COLORS.length]}
+                  stroke={COLORS[index % COLORS.length]}
+                  strokeWidth={2}
                 />
               ))}
             </Pie>
             <Tooltip content={<CustomTooltip />} />
             <Legend
+              wrapperStyle={{ fontSize: '11px' }}
               formatter={(value, entry) => {
                 const payload = entry?.payload;
                 return (
@@ -156,7 +174,7 @@ export default function StatsPieChart() {
       </div>
 
       {/* Summary */}
-      <div className="pt-4 border-t">
+      <div className="pt-4 border-t space-y-2">
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div className="space-y-2">
             <div className="flex items-center gap-2">

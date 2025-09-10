@@ -68,8 +68,8 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
             totalBurned: "0",
             totalLockedCount: 0,
             totalBurnedCount: 0,
-            netLocked: "0"
-          }
+            netLocked: "0",
+          },
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to fetch data");
@@ -81,7 +81,11 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
     fetchChartData();
   }, [type, selectedYear]);
 
-  const CustomTooltip = ({ active, payload, label }: {
+  const CustomTooltip = ({
+    active,
+    payload,
+    label,
+  }: {
     active?: boolean;
     payload?: Array<{
       name: string;
@@ -92,10 +96,10 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
   }) => {
     if (active && payload && payload.length) {
       return (
-        <div className="bg-popover border border-border rounded-lg shadow-lg p-3">
-          <p className="font-medium">{`${label} ${selectedYear}`}</p>
+        <div className="bg-popover border border-border rounded-lg shadow-lg p-2">
+          <p className="font-medium text-xs">{`${label} ${selectedYear}`}</p>
           {payload.map((entry, index: number) => (
-            <p key={index} style={{ color: entry.color }}>
+            <p key={index} style={{ color: entry.color }} className="text-xs">
               {`${entry.name}: ${formatChartValue(entry.value)} ETH`}
             </p>
           ))}
@@ -108,11 +112,15 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
   if (loading) {
     return (
       <div className="flex-1 flex flex-col space-y-4">
+        <div className="h-6 bg-muted rounded animate-pulse w-3/4"></div>
         <div className="flex items-center justify-between">
           <div className="h-6 bg-muted rounded animate-pulse w-32"></div>
           <div className="h-8 bg-muted rounded animate-pulse w-20"></div>
         </div>
         <div className="flex-1 bg-muted rounded animate-pulse min-h-80"></div>
+        <div className="pt-4 border-t space-y-2">
+          <div className="h-4 bg-muted rounded animate-pulse w-1/2"></div>
+        </div>
       </div>
     );
   }
@@ -122,7 +130,9 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
       <div className="flex-1 flex items-center justify-center">
         <div className="text-center space-y-2">
           <p className="text-destructive font-medium">Error Loading Chart</p>
-          <p className="text-destructive text-sm">{error || "No data available"}</p>
+          <p className="text-destructive text-sm">
+            {error || "No data available"}
+          </p>
         </div>
       </div>
     );
@@ -132,13 +142,23 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
   const dataKey = type === "lock" ? "locked" : "burned";
   const name = type === "lock" ? "Locked (ETH)" : "Burned (ETH)";
 
+  // Calculate debug info
+  const totalDataPoints = data.chartData.length;
+  const currentMonth = data.chartData.find(item => item.monthNumber === 9); // September
+  const currentValue = currentMonth ? currentMonth[dataKey] : 0;
+
   return (
     <div className="flex-1 flex flex-col space-y-4">
+      {/* Debug Info */}
+      <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded border">
+        Data points: {totalDataPoints} | Sep {type}: {currentValue} ETH
+      </div>
+
       {/* Controls */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2">
-          <div 
-            className="w-3 h-3 rounded-full" 
+          <div
+            className="w-3 h-3 rounded-full"
             style={{ backgroundColor: color }}
           ></div>
           <span className="text-sm font-medium capitalize">{type} Trends</span>
@@ -161,22 +181,23 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
             <XAxis
               dataKey="month"
               className="text-sm"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 10 }}
             />
             <YAxis
               className="text-sm"
-              tick={{ fontSize: 12 }}
+              tick={{ fontSize: 10 }}
               tickFormatter={(value) => formatChartValue(value)}
+              domain={[0, 'dataMax + 5']}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Legend />
+            <Legend wrapperStyle={{ fontSize: '11px' }} />
             <Line
               type="monotone"
               dataKey={dataKey}
               stroke={color}
               strokeWidth={2}
-              dot={{ r: 4 }}
-              activeDot={{ r: 6 }}
+              dot={{ r: 4, fill: color, strokeWidth: 1 }}
+              activeDot={{ r: 6, stroke: color, strokeWidth: 1 }}
               name={name}
             />
           </LineChart>
@@ -184,16 +205,20 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
       </div>
 
       {/* Summary */}
-      <div className="pt-4 border-t">
+      <div className="pt-4 border-t space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">
             Total {type === "lock" ? "Locked" : "Burned"} ({selectedYear}):
           </span>
-          <Badge 
-            variant={type === "lock" ? "secondary" : "destructive"} 
+          <Badge
+            variant={type === "lock" ? "secondary" : "destructive"}
             className="text-sm"
           >
-            {formatEthValue(type === "lock" ? data.totalStats.totalLocked : data.totalStats.totalBurned)}
+            {formatEthValue(
+              type === "lock"
+                ? data.totalStats.totalLocked
+                : data.totalStats.totalBurned
+            )}
           </Badge>
         </div>
       </div>

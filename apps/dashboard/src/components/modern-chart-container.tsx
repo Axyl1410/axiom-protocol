@@ -84,37 +84,47 @@ export default function ModernChartContainer({
       )}
 
       {/* Header */}
-      <CardHeader className="border-b border-border/50 bg-muted/20 relative">
+      <CardHeader className="border-b border-border/50 bg-muted/20 relative pb-3 sm:pb-4">
         {/* Background Effect */}
         <div className="absolute inset-0 bg-gradient-to-r from-transparent via-primary/5 to-transparent"></div>
 
-        <div className="relative flex items-center justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-3">
-              <CardTitle className="text-xl font-semibold bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent">
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-0">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+              <CardTitle className="text-lg sm:text-xl font-semibold bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent truncate">
                 {title}
               </CardTitle>
               <Badge
                 variant="secondary"
-                className="flex items-center gap-1 px-2 py-1"
+                className="flex items-center gap-1 px-2 py-1 self-start sm:self-auto"
               >
                 <TrendingUp className="h-3 w-3" />
                 <span className="text-xs">Active</span>
               </Badge>
             </div>
             {subtitle && (
-              <p className="text-sm text-muted-foreground">{subtitle}</p>
+              <p className="text-xs sm:text-sm text-muted-foreground line-clamp-2">
+                {subtitle}
+              </p>
             )}
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
             {actions}
 
             {/* Default Actions */}
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 hidden sm:flex"
+            >
               <Download className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0 hidden sm:flex"
+            >
               <Maximize2 className="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
@@ -125,14 +135,16 @@ export default function ModernChartContainer({
       </CardHeader>
 
       {/* Content */}
-      <CardContent className="p-6 relative flex-1 flex flex-col">
+      <CardContent className="p-3 sm:p-4 lg:p-6 relative flex-1 flex flex-col">
         {/* Background Pattern */}
         <div className="absolute inset-0 opacity-5">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-radial from-primary/20 to-transparent rounded-full -translate-y-32 translate-x-32"></div>
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-gradient-radial from-chart-2/20 to-transparent rounded-full translate-y-24 -translate-x-24"></div>
+          <div className="absolute top-0 right-0 w-32 h-32 sm:w-64 sm:h-64 bg-gradient-radial from-primary/20 to-transparent rounded-full -translate-y-16 translate-x-16 sm:-translate-y-32 sm:translate-x-32"></div>
+          <div className="absolute bottom-0 left-0 w-24 h-24 sm:w-48 sm:h-48 bg-gradient-radial from-chart-2/20 to-transparent rounded-full translate-y-12 -translate-x-12 sm:translate-y-24 sm:-translate-x-24"></div>
         </div>
 
-        <div className="relative z-10 flex-1 flex flex-col">{children}</div>
+        <div className="relative z-10 flex-1 flex flex-col min-h-0">
+          {children}
+        </div>
       </CardContent>
     </Card>
   );
