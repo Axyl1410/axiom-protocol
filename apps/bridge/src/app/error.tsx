@@ -11,7 +11,7 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body>
-        <div className="flex h-screen w-full flex-col items-center justify-center gap-4">
+        <div className="flex h-full w-full flex-col items-center justify-center gap-4">
           <h2>Something went wrong!</h2>
           <p className="max-w-3xl text-center text-sm/6 text-balance">
             {error.message}

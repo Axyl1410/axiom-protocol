@@ -144,7 +144,7 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
 
   // Calculate debug info
   const totalDataPoints = data.chartData.length;
-  const currentMonth = data.chartData.find(item => item.monthNumber === 9); // September
+  const currentMonth = data.chartData.find((item) => item.monthNumber === 9); // September
   const currentValue = currentMonth ? currentMonth[dataKey] : 0;
 
   return (
@@ -187,10 +187,10 @@ export default function MonthlyChart({ type }: MonthlyChartProps) {
               className="text-sm"
               tick={{ fontSize: 10 }}
               tickFormatter={(value) => formatChartValue(value)}
-              domain={[0, 'dataMax + 5']}
+              domain={[0, "dataMax + 5"]}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Legend wrapperStyle={{ fontSize: '11px' }} />
+            <Legend wrapperStyle={{ fontSize: "11px" }} />
             <Line
               type="monotone"
               dataKey={dataKey}

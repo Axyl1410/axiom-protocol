@@ -190,7 +190,9 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
     <div className="flex-1 flex flex-col space-y-4">
       {/* Debug Info */}
       <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded border">
-        Data points: {lockData.length} | Sep values: locked={lockData.find(d => d.month === 'Sep')?.locked}, burned={lockData.find(d => d.month === 'Sep')?.burned}
+        Data points: {lockData.length} | Sep values: locked=
+        {lockData.find((d) => d.month === "Sep")?.locked}, burned=
+        {lockData.find((d) => d.month === "Sep")?.burned}
       </div>
 
       {/* Controls */}
@@ -241,11 +243,11 @@ export default function CombinedChart({ year = 2025 }: CombinedChartProps) {
               className="text-sm"
               tick={{ fontSize: 10 }}
               tickFormatter={(value) => formatChartValue(value)}
-              domain={['dataMin - 1', 'dataMax + 1']}
+              domain={["dataMin - 1", "dataMax + 1"]}
               allowDataOverflow={false}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Legend wrapperStyle={{ fontSize: '11px' }} />
+            <Legend wrapperStyle={{ fontSize: "11px" }} />
             {chartType === "line" ? (
               <>
                 <Line

@@ -128,7 +128,8 @@ export default function StatsPieChart() {
     <div className="flex-1 flex flex-col space-y-4">
       {/* Debug Info */}
       <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded border">
-        Total data: {pieData.length} categories | Locked: {lockedEth.toFixed(2)} ETH, Burned: {burnedEth.toFixed(2)} ETH
+        Total data: {pieData.length} categories | Locked: {lockedEth.toFixed(2)}{" "}
+        ETH, Burned: {burnedEth.toFixed(2)} ETH
       </div>
 
       {/* Chart */}
@@ -146,7 +147,7 @@ export default function StatsPieChart() {
                 `${name} ${(percent * 100).toFixed(0)}%`
               }
               labelLine={false}
-              style={{ fontSize: '12px' }}
+              style={{ fontSize: "12px" }}
             >
               {pieData.map((entry, index) => (
                 <Cell
@@ -159,7 +160,7 @@ export default function StatsPieChart() {
             </Pie>
             <Tooltip content={<CustomTooltip />} />
             <Legend
-              wrapperStyle={{ fontSize: '11px' }}
+              wrapperStyle={{ fontSize: "11px" }}
               formatter={(value, entry) => {
                 const payload = entry?.payload;
                 return (

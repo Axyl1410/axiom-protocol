@@ -9,13 +9,55 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { useMemo } from "react";
+import { defineChain } from "viem";
+import { lineaSepolia } from "viem/chains";
 import { WagmiProvider } from "wagmi";
-import { mainnet } from "wagmi/chains";
+
+// Define custom chains
+export const localSource = defineChain({
+  id: Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001),
+  name: "Local Source",
+  nativeCurrency: {
+    decimals: 18,
+    name: "Ethereum",
+    symbol: "ETH",
+  },
+  rpcUrls: {
+    default: {
+      http: [
+        process.env.NEXT_PUBLIC_LOCAL_SOURCE_RPC || "http://127.0.0.1:8545",
+      ],
+    },
+  },
+  blockExplorers: {
+    default: { name: "Local Explorer", url: "http://localhost:8545" },
+  },
+});
+
+export const localTarget = defineChain({
+  id: Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
+  name: "Local Target",
+  nativeCurrency: {
+    decimals: 18,
+    name: "Ethereum",
+    symbol: "ETH",
+  },
+  rpcUrls: {
+    default: {
+      http: [
+        process.env.NEXT_PUBLIC_LOCAL_TARGET_RPC || "http://127.0.0.1:9545",
+      ],
+    },
+  },
+  blockExplorers: {
+    default: { name: "Local Explorer", url: "http://localhost:9545" },
+  },
+});
 
 const config = getDefaultConfig({
   appName: "Axiom Bridge",
   projectId: process.env.NEXT_PUBLIC_APP_ID!,
-  chains: [mainnet],
+  chains: [localSource, localTarget, lineaSepolia],
   ssr: true, // If your dApp uses server side rendering (SSR)
 });
 
