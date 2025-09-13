@@ -11,8 +11,9 @@ import {
 import { Input } from "@heroui/input";
 import { useEffect } from "react";
 
-import { useBridge } from "@/hooks/use-bridge";
+import { chains, useBridge } from "@/hooks/use-bridge";
 import { formatBalance } from "@/lib/utils";
+import { isAddress } from "viem";
 
 export default function BridgeForm() {
   const {
@@ -34,12 +35,11 @@ export default function BridgeForm() {
     isPending,
     isConfirming,
     isConfirmed,
-    setFromChain,
-    setToChain,
+    handleFromChainChange,
+    handleToChainChange,
     setSelectedToken,
     setAmount,
     setRecipientAddress,
-    handleSetOperation,
     handleSwapChains,
     handleMaxAmount,
     handleSetSelfAddress,
@@ -58,10 +58,9 @@ export default function BridgeForm() {
   }, [operation, selectedToken, availableTokens, setSelectedToken]);
 
   return (
-    <Card className="mx-auto w-full max-w-md">
+    <Card className="mx-auto w-full max-w-lg">
       <div className="space-y-6 p-6">
-        {/* Chain Selection - Temporarily commented out */}
-        {/*
+        {/* Chain Selection */}
         <div className="flex items-center justify-between">
           <div className="flex-1">
             <label className="mb-2 block text-sm font-medium text-gray-700">
@@ -70,14 +69,19 @@ export default function BridgeForm() {
             <div className="relative">
               <Dropdown>
                 <DropdownTrigger>
-                  <Button className="w-full justify-start" variant="flat">
+                  <Button
+                    className="w-full justify-start border-1"
+                    variant="bordered"
+                  >
                     {fromChain.icon} {fromChain.name}
                   </Button>
                 </DropdownTrigger>
                 <DropdownMenu
                   aria-label="Chain selection"
                   onAction={(key) =>
-                    setFromChain(chains.find((c) => c.id === Number(key))!)
+                    handleFromChainChange(
+                      chains.find((c) => c.id === Number(key))!,
+                    )
                   }
                 >
                   {chains.map((chain) => (
@@ -90,15 +94,26 @@ export default function BridgeForm() {
             </div>
           </div>
 
-          <Button
-            isIconOnly
-            className="mx-4"
-            size="sm"
-            variant="flat"
-            onPress={handleSwapChains}
-          >
-            🔄
-          </Button>
+          <div className="mx-4 flex flex-col items-center justify-center">
+            <Button
+              isIconOnly
+              className="mb-2"
+              size="sm"
+              variant="flat"
+              onPress={handleSwapChains}
+            >
+              🔄
+            </Button>
+            {/* <div
+              className={`rounded px-2 py-1 text-xs font-medium ${
+                operation === "lock"
+                  ? "bg-blue-100 text-blue-800"
+                  : "bg-orange-100 text-orange-800"
+              }`}
+            >
+              {operation.toUpperCase()}
+            </div> */}
+          </div>
 
           <div className="flex-1">
             <label className="mb-2 block text-sm font-medium text-gray-700">
@@ -107,14 +122,16 @@ export default function BridgeForm() {
             <div className="relative">
               <Dropdown>
                 <DropdownTrigger>
-                  <Button className="w-full justify-start" variant="flat">
+                  <Button className="w-full justify-start" variant="bordered">
                     {toChain.icon} {toChain.name}
                   </Button>
                 </DropdownTrigger>
                 <DropdownMenu
                   aria-label="Target chain selection"
                   onAction={(key) =>
-                    setToChain(chains.find((c) => c.id === Number(key))!)
+                    handleToChainChange(
+                      chains.find((c) => c.id === Number(key))!,
+                    )
                   }
                 >
                   {chains.map((chain) => (
@@ -127,7 +144,6 @@ export default function BridgeForm() {
             </div>
           </div>
         </div>
-        */}
 
         {/* Token Selection and Amount Input - Same Row */}
         <div>
@@ -158,7 +174,7 @@ export default function BridgeForm() {
             <div className="flex-1">
               <Dropdown>
                 <DropdownTrigger>
-                  <Button className="w-full justify-start" variant="flat">
+                  <Button className="w-full justify-start" variant="bordered">
                     {selectedToken ? (
                       <>
                         {selectedToken.icon} {selectedToken.symbol}
@@ -204,6 +220,7 @@ export default function BridgeForm() {
                 type="number"
                 value={amount}
                 onValueChange={setAmount}
+                variant="bordered"
               />
             </div>
           </div>
@@ -221,7 +238,10 @@ export default function BridgeForm() {
             </div>
             <div className="mt-2 flex items-center gap-2">
               <div
-                className={`h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
+                className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
+              />
+              <div
+                className={`absolute h-2 w-2 animate-ping rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
               />
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {isPaused ? "Paused" : "Active"}
@@ -239,7 +259,7 @@ export default function BridgeForm() {
             Recipient address
             {recipientAddress &&
               recipientAddress.trim() &&
-              !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim()) && (
+              !isAddress(recipientAddress) && (
                 <span className="ml-2 text-xs text-red-500">
                   Invalid address format
                 </span>
@@ -252,14 +272,14 @@ export default function BridgeForm() {
                 input:
                   recipientAddress &&
                   recipientAddress.trim() &&
-                  !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim())
+                  !isAddress(recipientAddress)
                     ? "border-red-500"
                     : "",
               }}
               endContent={
                 <Button
                   className="min-w-12"
-                  color="default"
+                  color="primary"
                   size="sm"
                   variant="solid"
                   onPress={handleSetSelfAddress}
@@ -271,11 +291,12 @@ export default function BridgeForm() {
               type="text"
               value={recipientAddress}
               onValueChange={setRecipientAddress}
+              variant="bordered"
             />
           </div>
           {recipientAddress &&
             recipientAddress.trim() &&
-            !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim()) && (
+            !isAddress(recipientAddress) && (
               <p className="mt-1 text-xs text-red-500">
                 Please enter a valid Ethereum address (0x followed by 40 hex
                 characters)
@@ -283,7 +304,8 @@ export default function BridgeForm() {
             )}
         </div>
 
-        {/* Operation Selection */}
+        {/* Operation Selection - Temporarily hidden, now determined by chain selection */}
+        {/*
         <div className="flex space-x-2">
           <Button
             className="flex-1"
@@ -302,6 +324,7 @@ export default function BridgeForm() {
             Burn
           </Button>
         </div>
+        */}
 
         {/* Action Buttons */}
         {needsApproval ? (
@@ -310,7 +333,6 @@ export default function BridgeForm() {
             color="warning"
             isDisabled={!canApprove || isLoading || isPending || isConfirming}
             isLoading={isLoading || isPending || isConfirming}
-            size="lg"
             variant="solid"
             onPress={handleApprove}
           >
@@ -323,7 +345,6 @@ export default function BridgeForm() {
             className="w-full bg-gradient-to-r from-purple-500 to-pink-500"
             isDisabled={!canBridge || isLoading || isPending || isConfirming}
             isLoading={isLoading || isPending || isConfirming}
-            size="lg"
             variant="solid"
             onPress={handleBridge}
           >
@@ -331,8 +352,7 @@ export default function BridgeForm() {
               ? "Processing..."
               : !recipientAddress || !recipientAddress.trim()
                 ? "Enter Recipient Address"
-                : recipientAddress.trim() &&
-                    !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim())
+                : recipientAddress.trim() && !isAddress(recipientAddress)
                   ? "Invalid Recipient Address"
                   : `${operation === "lock" ? "Lock" : "Burn"} Tokens`}
           </Button>

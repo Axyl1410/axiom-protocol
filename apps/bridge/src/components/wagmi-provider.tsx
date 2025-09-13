@@ -10,7 +10,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { useMemo } from "react";
 import { defineChain } from "viem";
-import { lineaSepolia } from "viem/chains";
 import { WagmiProvider } from "wagmi";
 
 // Define custom chains
@@ -57,7 +56,7 @@ export const localTarget = defineChain({
 const config = getDefaultConfig({
   appName: "Axiom Bridge",
   projectId: process.env.NEXT_PUBLIC_APP_ID!,
-  chains: [localSource, localTarget, lineaSepolia],
+  chains: [localSource, localTarget],
   ssr: true, // If your dApp uses server side rendering (SSR)
 });
 

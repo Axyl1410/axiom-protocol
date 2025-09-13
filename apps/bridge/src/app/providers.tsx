@@ -6,6 +6,7 @@ import { HeroUIProvider } from "@heroui/system";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { useCallback } from "react";
+import { ToastProvider } from "@heroui/toast";
 
 import { WalletProvider } from "@/components/wagmi-provider";
 
@@ -35,6 +36,7 @@ export function Providers({ children, themeProps }: ProvidersProps) {
 
   return (
     <HeroUIProvider navigate={navigate}>
+      <ToastProvider />
       {/* <NextThemesProvider {...themeProps} enableSystem={true}> */}
       <WalletProvider>{children}</WalletProvider>
       {/* </NextThemesProvider> */}
