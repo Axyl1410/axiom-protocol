@@ -35,7 +35,7 @@ export const erc20Abi = parseAbi([
 
 // Contract addresses (update these with actual deployed addresses)
 export const contractAddresses = {
-  lockBridge: "0x0000000000000000000000000000000000000000", // Bridge contract for lock operations
-  burnBridge: "0x0000000000000000000000000000000000000000", // Bridge contract for burn operations
+  lockBridge: "0x5fbdb2315678afecb367f032d93f642f64180aa3", // Bridge contract for lock operations
+  burnBridge: "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", // Bridge contract for burn operations
   // Add token addresses as needed
 } as const;

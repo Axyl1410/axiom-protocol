@@ -3,7 +3,6 @@
 import type { ThemeProviderProps } from "next-themes";
 
 import { HeroUIProvider } from "@heroui/system";
-import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { useCallback } from "react";
@@ -36,9 +35,9 @@ export function Providers({ children, themeProps }: ProvidersProps) {
 
   return (
     <HeroUIProvider navigate={navigate}>
-      <NextThemesProvider {...themeProps} enableSystem={false}>
-        <WalletProvider>{children}</WalletProvider>
-      </NextThemesProvider>
+      {/* <NextThemesProvider {...themeProps} enableSystem={true}> */}
+      <WalletProvider>{children}</WalletProvider>
+      {/* </NextThemesProvider> */}
     </HeroUIProvider>
   );
 }

@@ -1,8 +1,18 @@
 "use client";
 
-import { formatUnits } from "viem";
+import { Button } from "@heroui/button";
+import { Card, CardBody, CardHeader } from "@heroui/card";
+import {
+  Dropdown,
+  DropdownItem,
+  DropdownMenu,
+  DropdownTrigger,
+} from "@heroui/dropdown";
+import { Input } from "@heroui/input";
+import { useEffect } from "react";
 
-import { chains, tokens, useBridge } from "@/hooks/use-bridge";
+import { useBridge } from "@/hooks/use-bridge";
+import { formatBalance } from "@/lib/utils";
 
 export default function BridgeForm() {
   const {
@@ -16,8 +26,10 @@ export default function BridgeForm() {
     currentBalance,
     isPaused,
     needsApproval,
+    canApprove,
     canBridge,
     currentBridgeAddress,
+    availableTokens,
     hash,
     isPending,
     isConfirming,
@@ -27,7 +39,7 @@ export default function BridgeForm() {
     setSelectedToken,
     setAmount,
     setRecipientAddress,
-    setOperation,
+    handleSetOperation,
     handleSwapChains,
     handleMaxAmount,
     handleSetSelfAddress,
@@ -35,251 +47,316 @@ export default function BridgeForm() {
     handleBridge,
   } = useBridge();
 
+  // Reset selected token when operation changes
+  useEffect(() => {
+    if (
+      selectedToken &&
+      !availableTokens.find((t) => t.address === selectedToken.address)
+    ) {
+      setSelectedToken(null);
+    }
+  }, [operation, selectedToken, availableTokens, setSelectedToken]);
+
   return (
-    <div className="mx-auto max-w-md space-y-6 rounded-3xl bg-white p-6 shadow-xl">
-      {/* Chain Selection */}
-      <div className="flex items-center justify-between">
-        <div className="flex-1">
-          <label
-            className="mb-2 block text-sm font-medium text-gray-700"
-            htmlFor="from-chain"
+    <Card className="mx-auto w-full max-w-md">
+      <div className="space-y-6 p-6">
+        {/* Chain Selection - Temporarily commented out */}
+        {/*
+        <div className="flex items-center justify-between">
+          <div className="flex-1">
+            <label className="mb-2 block text-sm font-medium text-gray-700">
+              From
+            </label>
+            <div className="relative">
+              <Dropdown>
+                <DropdownTrigger>
+                  <Button className="w-full justify-start" variant="flat">
+                    {fromChain.icon} {fromChain.name}
+                  </Button>
+                </DropdownTrigger>
+                <DropdownMenu
+                  aria-label="Chain selection"
+                  onAction={(key) =>
+                    setFromChain(chains.find((c) => c.id === Number(key))!)
+                  }
+                >
+                  {chains.map((chain) => (
+                    <DropdownItem key={chain.id}>
+                      {chain.icon} {chain.name}
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              </Dropdown>
+            </div>
+          </div>
+
+          <Button
+            isIconOnly
+            className="mx-4"
+            size="sm"
+            variant="flat"
+            onPress={handleSwapChains}
           >
-            From
-          </label>
-          <div className="relative">
-            <select
-              className="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              id="from-chain"
-              value={fromChain.id}
-              onChange={(e) =>
-                setFromChain(
-                  chains.find((c) => c.id === Number(e.target.value))!,
-                )
-              }
-            >
-              {chains.map((chain) => (
-                <option key={chain.id} value={chain.id}>
-                  {chain.icon} {chain.name}
-                </option>
-              ))}
-            </select>
+            🔄
+          </Button>
+
+          <div className="flex-1">
+            <label className="mb-2 block text-sm font-medium text-gray-700">
+              To
+            </label>
+            <div className="relative">
+              <Dropdown>
+                <DropdownTrigger>
+                  <Button className="w-full justify-start" variant="flat">
+                    {toChain.icon} {toChain.name}
+                  </Button>
+                </DropdownTrigger>
+                <DropdownMenu
+                  aria-label="Target chain selection"
+                  onAction={(key) =>
+                    setToChain(chains.find((c) => c.id === Number(key))!)
+                  }
+                >
+                  {chains.map((chain) => (
+                    <DropdownItem key={chain.id}>
+                      {chain.icon} {chain.name}
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              </Dropdown>
+            </div>
+          </div>
+        </div>
+        */}
+
+        {/* Token Selection and Amount Input - Same Row */}
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <label className="block text-sm font-medium text-gray-700">
+              {operation === "lock" ? "Original Token" : "Wrapped Token"} &
+              Amount
+            </label>
+            <span className="text-sm text-gray-500">
+              My balance:{" "}
+              {currentBalance
+                ? formatBalance(
+                    currentBalance.value,
+                    currentBalance.decimals,
+                    2,
+                  )
+                : "0"}
+              {/* {selectedToken && (
+                <span className="ml-1 text-xs text-gray-400">
+                  ({operation === "lock" ? "Original" : "Wrapped"}{" "}
+                  {selectedToken.symbol})
+                </span>
+              )} */}
+            </span>
+          </div>
+          <div className="flex gap-3">
+            {/* Token Selection */}
+            <div className="flex-1">
+              <Dropdown>
+                <DropdownTrigger>
+                  <Button className="w-full justify-start" variant="flat">
+                    {selectedToken ? (
+                      <>
+                        {selectedToken.icon} {selectedToken.symbol}
+                      </>
+                    ) : (
+                      "Select Token"
+                    )}
+                  </Button>
+                </DropdownTrigger>
+                <DropdownMenu
+                  aria-label="Token selection"
+                  onAction={(key) =>
+                    setSelectedToken(
+                      availableTokens.find((t) => t.address === key) || null,
+                    )
+                  }
+                >
+                  {availableTokens.map((token) => (
+                    <DropdownItem key={token.address}>
+                      {token.icon} {token.symbol}
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              </Dropdown>
+            </div>
+
+            {/* Amount Input */}
+            <div className="flex-1">
+              <Input
+                className="w-full"
+                endContent={
+                  <Button
+                    className="min-w-12"
+                    color="primary"
+                    size="sm"
+                    variant="solid"
+                    onPress={handleMaxAmount}
+                  >
+                    Max
+                  </Button>
+                }
+                placeholder="0.00"
+                type="number"
+                value={amount}
+                onValueChange={setAmount}
+              />
+            </div>
           </div>
         </div>
 
-        <button
-          className="mx-4 rounded-full bg-gray-100 p-2 transition-colors hover:bg-gray-200"
-          type="button"
-          onClick={handleSwapChains}
-        >
-          🔄
-        </button>
+        {/* Bridge Contract Info */}
+        <Card className="mt-4">
+          <CardHeader className="flex items-center gap-2 pb-2">
+            <div className="h-2 w-2 rounded-full bg-blue-500" />
+            <span className="text-sm font-medium">Bridge Contract</span>
+          </CardHeader>
+          <CardBody className="pt-0">
+            <div className="font-mono text-xs break-all text-gray-600 dark:text-gray-400">
+              {currentBridgeAddress}
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <div
+                className={`h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
+              />
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {isPaused ? "Paused" : "Active"}
+              </span>
+            </div>
+          </CardBody>
+        </Card>
 
-        <div className="flex-1">
+        {/* Recipient Address */}
+        <div>
           <label
             className="mb-2 block text-sm font-medium text-gray-700"
-            htmlFor="to-chain"
+            htmlFor="recipient-input"
           >
-            To
+            Recipient address
+            {recipientAddress &&
+              recipientAddress.trim() &&
+              !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim()) && (
+                <span className="ml-2 text-xs text-red-500">
+                  Invalid address format
+                </span>
+              )}
           </label>
-          <div className="relative">
-            <select
-              className="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              id="to-chain"
-              value={toChain.id}
-              onChange={(e) =>
-                setToChain(chains.find((c) => c.id === Number(e.target.value))!)
+          <div className="flex">
+            <Input
+              className="flex-1"
+              classNames={{
+                input:
+                  recipientAddress &&
+                  recipientAddress.trim() &&
+                  !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim())
+                    ? "border-red-500"
+                    : "",
+              }}
+              endContent={
+                <Button
+                  className="min-w-12"
+                  color="default"
+                  size="sm"
+                  variant="solid"
+                  onPress={handleSetSelfAddress}
+                >
+                  Self
+                </Button>
               }
-            >
-              {chains.map((chain) => (
-                <option key={chain.id} value={chain.id}>
-                  {chain.icon} {chain.name}
-                </option>
-              ))}
-            </select>
+              placeholder="0x123456..."
+              type="text"
+              value={recipientAddress}
+              onValueChange={setRecipientAddress}
+            />
           </div>
+          {recipientAddress &&
+            recipientAddress.trim() &&
+            !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim()) && (
+              <p className="mt-1 text-xs text-red-500">
+                Please enter a valid Ethereum address (0x followed by 40 hex
+                characters)
+              </p>
+            )}
         </div>
-      </div>
 
-      {/* Token Selection */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <label
-            className="block text-sm font-medium text-gray-700"
-            htmlFor="token-select"
+        {/* Operation Selection */}
+        <div className="flex space-x-2">
+          <Button
+            className="flex-1"
+            color={operation === "lock" ? "primary" : "default"}
+            variant={operation === "lock" ? "solid" : "flat"}
+            onPress={() => handleSetOperation("lock")}
           >
-            Token
-          </label>
-          <span className="text-sm text-gray-500">
-            My balance:{" "}
-            {currentBalance
-              ? formatUnits(currentBalance.value, currentBalance.decimals)
-              : "0"}
-          </span>
-        </div>
-        <div className="relative">
-          <select
-            className="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            id="token-select"
-            value={selectedToken?.address || ""}
-            onChange={(e) =>
-              setSelectedToken(
-                tokens.find((t) => t.address === e.target.value) || null,
-              )
-            }
+            Lock
+          </Button>
+          <Button
+            className="flex-1"
+            color={operation === "burn" ? "danger" : "default"}
+            variant={operation === "burn" ? "solid" : "flat"}
+            onPress={() => handleSetOperation("burn")}
           >
-            <option value="">Select Token</option>
-            {tokens.map((token) => (
-              <option key={token.address} value={token.address}>
-                {token.icon} {token.symbol}
-              </option>
-            ))}
-          </select>
+            Burn
+          </Button>
         </div>
-      </div>
 
-      {/* Bridge Contract Info */}
-      <div className="mt-4 rounded-lg border bg-gray-50 p-3 dark:bg-gray-800">
-        <div className="mb-2 flex items-center gap-2">
-          <div className="h-2 w-2 rounded-full bg-blue-500" />
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            Bridge Contract
-          </span>
-        </div>
-        <div className="font-mono text-xs break-all text-gray-600 dark:text-gray-400">
-          {currentBridgeAddress}
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <div
-            className={`h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
-          />
-          <span className="text-xs text-gray-500 dark:text-gray-400">
-            {isPaused ? "Paused" : "Active"}
-          </span>
-        </div>
-      </div>
-
-      {/* Amount Input */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <label
-            className="block text-sm font-medium text-gray-700"
-            htmlFor="amount-input"
+        {/* Action Buttons */}
+        {needsApproval ? (
+          <Button
+            className="w-full"
+            color="warning"
+            isDisabled={!canApprove || isLoading || isPending || isConfirming}
+            isLoading={isLoading || isPending || isConfirming}
+            size="lg"
+            variant="solid"
+            onPress={handleApprove}
           >
-            Amount
-          </label>
-          <span className="text-sm text-gray-500">Remote balance: 0</span>
-        </div>
-        <div className="flex">
-          <input
-            className="flex-1 rounded-l-xl border border-gray-200 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            id="amount-input"
-            placeholder="0.00"
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-          <button
-            className="rounded-r-xl bg-blue-500 px-4 py-3 font-medium text-white transition-colors hover:bg-blue-600"
-            type="button"
-            onClick={handleMaxAmount}
+            {isLoading || isPending || isConfirming
+              ? "Approving..."
+              : `Approve ${selectedToken?.symbol}`}
+          </Button>
+        ) : (
+          <Button
+            className="w-full bg-gradient-to-r from-purple-500 to-pink-500"
+            isDisabled={!canBridge || isLoading || isPending || isConfirming}
+            isLoading={isLoading || isPending || isConfirming}
+            size="lg"
+            variant="solid"
+            onPress={handleBridge}
           >
-            Max
-          </button>
-        </div>
+            {isLoading || isPending || isConfirming
+              ? "Processing..."
+              : !recipientAddress || !recipientAddress.trim()
+                ? "Enter Recipient Address"
+                : recipientAddress.trim() &&
+                    !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim())
+                  ? "Invalid Recipient Address"
+                  : `${operation === "lock" ? "Lock" : "Burn"} Tokens`}
+          </Button>
+        )}
+
+        {/* Transaction Status */}
+        {hash && (
+          <Card className="border-blue-200 bg-blue-50">
+            <CardBody>
+              <p className="text-sm text-blue-700">
+                Transaction hash: {hash.slice(0, 10)}...{hash.slice(-8)}
+              </p>
+              {isConfirming && (
+                <p className="text-sm text-blue-600">
+                  Waiting for confirmation...
+                </p>
+              )}
+              {isConfirmed && (
+                <p className="text-sm text-green-600">Transaction confirmed!</p>
+              )}
+            </CardBody>
+          </Card>
+        )}
       </div>
-
-      {/* Recipient Address */}
-      <div>
-        <label
-          className="mb-2 block text-sm font-medium text-gray-700"
-          htmlFor="recipient-input"
-        >
-          Recipient address
-        </label>
-        <div className="flex">
-          <input
-            className="flex-1 rounded-l-xl border border-gray-200 bg-gray-50 px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            id="recipient-input"
-            placeholder="0x123456..."
-            type="text"
-            value={recipientAddress}
-            onChange={(e) => setRecipientAddress(e.target.value)}
-          />
-          <button
-            className="rounded-r-xl bg-gray-500 px-4 py-3 font-medium text-white transition-colors hover:bg-gray-600"
-            type="button"
-            onClick={handleSetSelfAddress}
-          >
-            Self
-          </button>
-        </div>
-      </div>
-
-      {/* Operation Selection */}
-      <div className="flex space-x-2">
-        <button
-          className={`flex-1 rounded-xl py-3 font-medium transition-colors ${
-            operation === "lock"
-              ? "bg-blue-500 text-white"
-              : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-          }`}
-          type="button"
-          onClick={() => setOperation("lock")}
-        >
-          Lock
-        </button>
-        <button
-          className={`flex-1 rounded-xl py-3 font-medium transition-colors ${
-            operation === "burn"
-              ? "bg-red-500 text-white"
-              : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-          }`}
-          type="button"
-          onClick={() => setOperation("burn")}
-        >
-          Burn
-        </button>
-      </div>
-
-      {/* Action Buttons */}
-      {needsApproval ? (
-        <button
-          className="w-full rounded-xl bg-yellow-500 py-4 font-semibold text-white transition-colors hover:bg-yellow-600 disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={isLoading || isPending || isConfirming}
-          type="button"
-          onClick={handleApprove}
-        >
-          {isLoading || isPending || isConfirming
-            ? "Approving..."
-            : `Approve ${selectedToken?.symbol}`}
-        </button>
-      ) : (
-        <button
-          className="w-full rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 py-4 font-semibold text-white transition-all hover:from-purple-600 hover:to-pink-600 disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={!canBridge || isLoading || isPending || isConfirming}
-          type="button"
-          onClick={handleBridge}
-        >
-          {isLoading || isPending || isConfirming
-            ? "Processing..."
-            : `${operation === "lock" ? "Lock" : "Burn"} Tokens`}
-        </button>
-      )}
-
-      {/* Transaction Status */}
-      {hash && (
-        <div className="rounded-xl bg-blue-50 p-4">
-          <p className="text-sm text-blue-700">
-            Transaction hash: {hash.slice(0, 10)}...{hash.slice(-8)}
-          </p>
-          {isConfirming && (
-            <p className="text-sm text-blue-600">Waiting for confirmation...</p>
-          )}
-          {isConfirmed && (
-            <p className="text-sm text-green-600">Transaction confirmed!</p>
-          )}
-        </div>
-      )}
-    </div>
+    </Card>
   );
 }

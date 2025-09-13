@@ -10,19 +10,19 @@ export function Footer() {
       <div className="relative bg-gradient-to-b from-transparent to-black/40 px-6 pt-2 pb-5 sm:pt-0">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-8 px-6 sm:flex-row sm:gap-10">
           <div className="flex items-center justify-center">
-            <div className="flex gap-1 text-lg font-medium sm:block sm:text-xl">
+            <div className="flex gap-1 text-lg font-medium text-white sm:block sm:text-xl">
               <div>Go interchain</div>
               <div>with Axiom</div>
             </div>
           </div>
-          <nav className="text-md font-medium">
+          <nav className="text-md font-medium text-white">
             <ul
               className="grid gap-x-7 gap-y-1.5"
               style={{ gridTemplateColumns: "auto auto auto" }}
             >
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div>Docs</div>
@@ -30,7 +30,7 @@ export function Footer() {
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div>Terms</div>
@@ -38,12 +38,12 @@ export function Footer() {
               </li>
               <li>
                 <Link isExternal aria-label="Sponsor">
-                  <HeartFilledIcon className="text-default-500" />
+                  <HeartFilledIcon className="text-white" />
                 </Link>
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                   target="_blank"
                 >
@@ -52,7 +52,7 @@ export function Footer() {
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div>Privacy</div>
@@ -60,7 +60,7 @@ export function Footer() {
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div className="mt-1 mr-3 w-4">
@@ -82,7 +82,7 @@ export function Footer() {
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div>Explorer</div>
@@ -90,7 +90,7 @@ export function Footer() {
               </li>
               <li>
                 <NextLink
-                  className="flex items-center capitalize underline-offset-2 hover:underline"
+                  className="flex items-center text-white capitalize underline-offset-2 hover:underline"
                   href="/"
                 >
                   <div>Bounty</div>
@@ -102,7 +102,7 @@ export function Footer() {
                   aria-label="Github"
                   href={siteConfig.links.github}
                 >
-                  <GithubIcon className="text-default-500" />
+                  <GithubIcon className="text-white" />
                 </Link>
               </li>
             </ul>

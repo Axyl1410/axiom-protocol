@@ -29,12 +29,7 @@ export default function WalletConnect() {
 
               if (!connected) {
                 return (
-                  <Button
-                    color="primary"
-                    size="sm"
-                    type="button"
-                    onPress={openConnectModal}
-                  >
+                  <Button type="button" onPress={openConnectModal}>
                     Connect Wallet
                   </Button>
                 );
@@ -42,12 +37,7 @@ export default function WalletConnect() {
 
               if (chain.unsupported) {
                 return (
-                  <Button
-                    color="danger"
-                    size="sm"
-                    type="button"
-                    onPress={openChainModal}
-                  >
+                  <Button color="danger" type="button" onPress={openChainModal}>
                     Wrong network
                   </Button>
                 );
@@ -55,19 +45,17 @@ export default function WalletConnect() {
 
               return (
                 <Button
-                  color="primary"
-                  size="sm"
                   startContent={
                     account.ensAvatar ? (
                       <Image
                         alt="ENS Avatar"
-                        className="h-5 w-5 rounded-full"
-                        height={20}
+                        className="h-6 w-6 rounded-full"
+                        height={24}
                         src={account.ensAvatar}
-                        width={20}
+                        width={24}
                       />
                     ) : (
-                      <EmojiAvatar address={account.address} size={20} />
+                      <EmojiAvatar address={account.address} size={24} />
                     )
                   }
                   type="button"

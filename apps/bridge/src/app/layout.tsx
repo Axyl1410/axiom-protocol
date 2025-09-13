@@ -47,12 +47,13 @@ export default function RootLayout({
           backgroundSize: "cover",
           backgroundRepeat: "no-repeat",
           backgroundPosition: "center center",
+          backgroundColor: "rgb(39, 100, 193)",
         }}
       >
         <Providers themeProps={{ attribute: "class", defaultTheme: "dark" }}>
           <div className="relative flex h-screen flex-col">
             <Navbar />
-            <main className="container mx-auto max-w-7xl flex-grow px-6 pt-16">
+            <main className="container mx-auto flex max-w-7xl flex-grow items-center justify-center px-6 py-4">
               {children}
             </main>
             <Footer />
