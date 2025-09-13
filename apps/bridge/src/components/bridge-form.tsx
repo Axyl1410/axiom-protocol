@@ -10,10 +10,10 @@ import {
 } from "@heroui/dropdown";
 import { Input } from "@heroui/input";
 import { useEffect } from "react";
+import { isAddress } from "viem";
 
 import { chains, useBridge } from "@/hooks/use-bridge";
 import { formatBalance } from "@/lib/utils";
-import { isAddress } from "viem";
 
 export default function BridgeForm() {
   const {
@@ -219,15 +219,15 @@ export default function BridgeForm() {
                 placeholder="0.00"
                 type="number"
                 value={amount}
-                onValueChange={setAmount}
                 variant="bordered"
+                onValueChange={setAmount}
               />
             </div>
           </div>
         </div>
 
         {/* Bridge Contract Info */}
-        <Card className="mt-4">
+        {/* <Card className="mt-4">
           <CardHeader className="flex items-center gap-2 pb-2">
             <div className="h-2 w-2 rounded-full bg-blue-500" />
             <span className="text-sm font-medium">Bridge Contract</span>
@@ -248,7 +248,7 @@ export default function BridgeForm() {
               </span>
             </div>
           </CardBody>
-        </Card>
+        </Card> */}
 
         {/* Recipient Address */}
         <div>
@@ -290,8 +290,8 @@ export default function BridgeForm() {
               placeholder="0x123456..."
               type="text"
               value={recipientAddress}
-              onValueChange={setRecipientAddress}
               variant="bordered"
+              onValueChange={setRecipientAddress}
             />
           </div>
           {recipientAddress &&

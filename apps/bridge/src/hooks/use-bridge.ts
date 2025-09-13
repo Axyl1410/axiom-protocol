@@ -74,6 +74,10 @@ export function useBridge() {
   const [amount, setAmount] = useState("");
   const [recipientAddress, setRecipientAddress] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [lastProcessedHash, setLastProcessedHash] = useState<string | null>(
+    null,
+  );
+  const [currentHash, setCurrentHash] = useState<string | null>(null);
 
   // Automatically determine operation based on fromChain
   // Source chain (5001) = lock, Target chain (5002) = burn
@@ -112,7 +116,7 @@ export function useBridge() {
   const { writeContract, data: hash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
     useWaitForTransactionReceipt({
-      hash,
+      hash: currentHash as `0x${string}` | undefined,
     });
 
   // Get token balance for ERC20 tokens
@@ -178,13 +182,28 @@ export function useBridge() {
     }
   }, [selectedToken?.address]);
 
+  // Reset lastProcessedHash when context changes (token, chain, operation)
+  useEffect(() => {
+    setLastProcessedHash(null);
+  }, [selectedToken?.address, fromChain.id, toChain.id, operation]);
+
+  // Sync currentHash with wagmi hash and reset when context changes
+  useEffect(() => {
+    setCurrentHash(hash || null);
+  }, [hash]);
+
+  // Reset currentHash when context changes (token, chain, operation)
+  useEffect(() => {
+    setCurrentHash(null);
+  }, [selectedToken?.address, fromChain.id, toChain.id, operation]);
+
   // Reset loading state when transaction is completed or failed
   useEffect(() => {
-    if (isConfirmed || (hash && !isPending && !isConfirming)) {
+    if (isConfirmed || (currentHash && !isPending && !isConfirming)) {
       setIsLoading(false);
 
       // Refetch balances after transaction completion
-      if (isConfirmed) {
+      if (isConfirmed && currentHash && currentHash !== lastProcessedHash) {
         // Always refetch ETH balance
         refetchEthBalance();
 
@@ -201,23 +220,31 @@ export function useBridge() {
           console.log("Transaction confirmed - refreshing balances");
         }
 
-        // Show success toast
+        // Show success toast only for NEW transactions
         addToast({
           title: `${operation === "lock" ? "Lock" : "Burn"} Successful!`,
           description: `Successfully ${operation === "lock" ? "locked" : "burned"} ${amount} ${selectedToken?.symbol} on ${operation === "lock" ? fromChain.name : fromChain.name}`,
           color: "success",
           shouldShowTimeoutProgress: true,
         });
+
+        // Mark this hash as processed
+        setLastProcessedHash(currentHash);
       }
     }
   }, [
     isConfirmed,
-    hash,
+    currentHash,
     isPending,
     isConfirming,
+    lastProcessedHash,
     refetchEthBalance,
     refetchTokenBalance,
     selectedToken?.address,
+    operation,
+    amount,
+    fromChain.name,
+    setLastProcessedHash,
   ]);
 
   // Get token allowance for lock bridge if ERC20
@@ -400,26 +427,37 @@ export function useBridge() {
         console.log("=========================");
       }
 
-      const result = writeContract({
+      writeContract({
         address: selectedToken.address as `0x${string}`,
         abi: erc20Abi,
         functionName: "approve",
         args: [currentBridgeAddress as `0x${string}`, amountBigInt],
       });
 
-      // Show pending toast if approval was submitted
-      if (result) {
-        addToast({
-          title: "Approval Transaction Submitted",
-          description: `Approving ${selectedToken.symbol} for bridge contract...`,
-          color: "primary",
-          shouldShowTimeoutProgress: true,
-        });
-      }
+      // Show pending toast when approval is submitted
+      addToast({
+        title: "Approval Transaction Submitted",
+        description: `Approving ${selectedToken.symbol} for bridge contract...`,
+        color: "primary",
+        shouldShowTimeoutProgress: true,
+      });
+    } catch (error: any) {
+      // Handle error appropriately
+      setIsLoading(false);
 
-      // If writeContract returns undefined (user cancelled), reset loading
-      if (!result) {
-        setIsLoading(false);
+      // Check if user cancelled the approval
+      const errorMessage = error?.message || error?.toString() || "";
+      const isUserRejection =
+        errorMessage.includes("User rejected") ||
+        errorMessage.includes("user rejected") ||
+        errorMessage.includes("User denied") ||
+        errorMessage.includes("user denied") ||
+        errorMessage.includes("Transaction rejected") ||
+        error?.code === 4001; // Standard error code for user rejection
+
+      if (isUserRejection) {
+        // eslint-disable-next-line no-console
+        console.log("Approval cancelled by user");
 
         // Show cancellation toast for approval
         addToast({
@@ -428,21 +466,18 @@ export function useBridge() {
           color: "default",
           shouldShowTimeoutProgress: true,
         });
+      } else {
+        // eslint-disable-next-line no-console
+        console.error("Approval transaction error:", error);
+
+        // Show error toast for approval
+        addToast({
+          title: "Approval Failed",
+          description: `Failed to approve ${selectedToken?.symbol}. Please try again.`,
+          color: "danger",
+          shouldShowTimeoutProgress: true,
+        });
       }
-    } catch (error) {
-      // Handle error appropriately
-      setIsLoading(false);
-
-      // eslint-disable-next-line no-console
-      console.error("Approval transaction error:", error);
-
-      // Show error toast for approval
-      addToast({
-        title: "Approval Failed",
-        description: `Failed to approve ${selectedToken?.symbol}. Please try again.`,
-        color: "danger",
-        shouldShowTimeoutProgress: true,
-      });
     }
   };
 
@@ -514,8 +549,6 @@ export function useBridge() {
         console.log("================================");
       }
 
-      let result;
-
       if (operation === "lock") {
         // Lock tokens on lock bridge
         const isNativeToken =
@@ -548,7 +581,7 @@ export function useBridge() {
           console.log("======================");
         }
 
-        result = writeContract({
+        writeContract({
           address: contractAddresses.lockBridge as `0x${string}`,
           abi: bridgeAbi,
           functionName: "lock",
@@ -581,7 +614,7 @@ export function useBridge() {
           console.log("======================");
         }
 
-        result = writeContract({
+        writeContract({
           address: contractAddresses.burnBridge as `0x${string}`,
           abi: bridgeAbi,
           functionName: "burnWrapped",
@@ -594,19 +627,28 @@ export function useBridge() {
         });
       }
 
-      // Show pending toast if transaction was submitted
-      if (result) {
-        addToast({
-          title: `${operation === "lock" ? "Lock" : "Burn"} Transaction Submitted`,
-          description: `Your ${operation === "lock" ? "lock" : "burn"} transaction is being processed...`,
-          color: "primary",
-          shouldShowTimeoutProgress: true,
-        });
-      }
+      // Show pending toast when transaction is submitted
+      addToast({
+        title: `${operation === "lock" ? "Lock" : "Burn"} Transaction Submitted`,
+        description: `Your ${operation === "lock" ? "lock" : "burn"} transaction is being processed...`,
+        color: "primary",
+        shouldShowTimeoutProgress: true,
+      });
+    } catch (error: any) {
+      // Handle error appropriately
+      setIsLoading(false);
 
-      // If writeContract returns undefined (user cancelled), reset loading
-      if (!result) {
-        setIsLoading(false);
+      // Check if user cancelled the transaction
+      const errorMessage = error?.message || error?.toString() || "";
+      const isUserRejection =
+        errorMessage.includes("User rejected") ||
+        errorMessage.includes("user rejected") ||
+        errorMessage.includes("User denied") ||
+        errorMessage.includes("user denied") ||
+        errorMessage.includes("Transaction rejected") ||
+        error?.code === 4001; // Standard error code for user rejection
+
+      if (isUserRejection) {
         // eslint-disable-next-line no-console
         console.log("Transaction cancelled by user");
 
@@ -617,20 +659,18 @@ export function useBridge() {
           color: "default",
           shouldShowTimeoutProgress: true,
         });
-      }
-    } catch (error) {
-      // Handle error appropriately
-      // eslint-disable-next-line no-console
-      console.error("Bridge transaction error:", error);
-      setIsLoading(false);
+      } else {
+        // eslint-disable-next-line no-console
+        console.error("Bridge transaction error:", error);
 
-      // Show error toast
-      addToast({
-        title: `${operation === "lock" ? "Lock" : "Burn"} Failed`,
-        description: `Failed to ${operation === "lock" ? "lock" : "burn"} ${selectedToken?.symbol}. Please try again.`,
-        color: "danger",
-        shouldShowTimeoutProgress: true,
-      });
+        // Show error toast
+        addToast({
+          title: `${operation === "lock" ? "Lock" : "Burn"} Failed`,
+          description: `Failed to ${operation === "lock" ? "lock" : "burn"} ${selectedToken?.symbol}. Please try again.`,
+          color: "danger",
+          shouldShowTimeoutProgress: true,
+        });
+      }
     }
   };
 
@@ -824,7 +864,7 @@ export function useBridge() {
     isBurnBridgePaused,
 
     // Transaction state
-    hash,
+    hash: currentHash,
     isPending,
     isConfirming,
     isConfirmed,
