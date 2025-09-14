@@ -1,5 +1,5 @@
 import { addToast } from "@heroui/toast";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatUnits, isAddress } from "viem";
 import {
   useAccount,
@@ -24,6 +24,29 @@ export interface Token {
   decimals: number;
   icon: string;
 }
+
+// Constants
+const NATIVE_ETH_ADDRESS = "0x0000000000000000000000000000000000000000";
+const GAS_RESERVE_ETH = 1;
+const SCIENTIFIC_NOTATION_THRESHOLD = 0.000001;
+const DECIMAL_PRECISION = 18;
+
+// Error codes
+const USER_REJECTION_ERROR_CODE = 4001;
+
+// Helper function to check if error is user rejection
+const isUserRejectionError = (error: any): boolean => {
+  const errorMessage = error?.message || error?.toString() || "";
+
+  return (
+    errorMessage.includes("User rejected") ||
+    errorMessage.includes("user rejected") ||
+    errorMessage.includes("User denied") ||
+    errorMessage.includes("user denied") ||
+    errorMessage.includes("Transaction rejected") ||
+    error?.code === USER_REJECTION_ERROR_CODE
+  );
+};
 
 export const chains: Chain[] = [
   {
@@ -79,23 +102,25 @@ export function useBridge() {
   );
   const [currentHash, setCurrentHash] = useState<string | null>(null);
 
+  // Memoized values
+  const sourceChainId = useMemo(
+    () => Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001),
+    [],
+  );
+  const targetChainId = useMemo(
+    () => Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
+    [],
+  );
+
   // Automatically determine operation based on fromChain
   // Source chain (5001) = lock, Target chain (5002) = burn
-  const operation: "lock" | "burn" =
-    fromChain.id ===
-    Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001)
-      ? "lock"
-      : "burn";
+  const operation: "lock" | "burn" = useMemo(
+    () => (fromChain.id === sourceChainId ? "lock" : "burn"),
+    [fromChain.id, sourceChainId],
+  );
 
   // Automatically update toChain when fromChain changes
   useEffect(() => {
-    const sourceChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001,
-    );
-    const targetChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002,
-    );
-
     if (fromChain.id === sourceChainId) {
       // If from is source, to should be target
       const targetChain = chains.find((c) => c.id === targetChainId);
@@ -111,7 +136,7 @@ export function useBridge() {
         setToChain(sourceChain);
       }
     }
-  }, [fromChain, toChain]);
+  }, [fromChain, toChain, sourceChainId, targetChainId]);
 
   const { writeContract, data: hash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
@@ -119,23 +144,23 @@ export function useBridge() {
       hash: currentHash as `0x${string}` | undefined,
     });
 
+  // Check if selected token is native ETH
+  const isNativeEth = useMemo(
+    () => selectedToken?.address === NATIVE_ETH_ADDRESS,
+    [selectedToken?.address],
+  );
+
   // Get token balance for ERC20 tokens
   const { data: tokenBalance, refetch: refetchTokenBalance } = useBalance({
     address: address,
-    token:
-      selectedToken?.address !== "0x0000000000000000000000000000000000000000"
-        ? (selectedToken?.address as `0x${string}`)
-        : undefined,
+    token: !isNativeEth ? (selectedToken?.address as `0x${string}`) : undefined,
     query: {
-      enabled:
-        !!address &&
-        !!selectedToken &&
-        selectedToken.address !== "0x0000000000000000000000000000000000000000",
+      enabled: !!address && !!selectedToken && !isNativeEth,
     },
   });
 
   // Get ETH balance for native ETH
-  const { data: ethBalance, refetch: refetchEthBalance } = useBalance({
+  const { refetch: refetchEthBalance } = useBalance({
     address: address,
     query: {
       enabled: !!address,
@@ -143,16 +168,28 @@ export function useBridge() {
   });
 
   // Get current balance based on selected token
-  const currentBalance =
-    selectedToken?.address === "0x0000000000000000000000000000000000000000"
-      ? ethBalance
-      : tokenBalance;
+  const currentBalance = useMemo(() => {
+    if (isNativeEth) {
+      return {
+        value: BigInt(0),
+        decimals: selectedToken?.decimals ?? DECIMAL_PRECISION,
+        symbol: selectedToken?.symbol ?? "ETH",
+        name: selectedToken?.name ?? "Ethereum",
+        formatted: "0",
+      } as typeof tokenBalance;
+    }
+
+    return tokenBalance;
+  }, [isNativeEth, selectedToken, tokenBalance]);
 
   // Get current bridge address based on operation
-  const currentBridgeAddress =
-    operation === "lock"
-      ? contractAddresses.lockBridge
-      : contractAddresses.burnBridge;
+  const currentBridgeAddress = useMemo(
+    () =>
+      operation === "lock"
+        ? contractAddresses.lockBridge
+        : contractAddresses.burnBridge,
+    [operation],
+  );
 
   // Check if lock bridge is paused
   const { data: isLockBridgePaused } = useReadContract({
@@ -169,35 +206,32 @@ export function useBridge() {
   });
 
   // Get current bridge pause status based on operation
-  const isPaused =
-    operation === "lock" ? isLockBridgePaused : isBurnBridgePaused;
+  const isPaused = useMemo(
+    () => (operation === "lock" ? isLockBridgePaused : isBurnBridgePaused),
+    [operation, isLockBridgePaused, isBurnBridgePaused],
+  );
 
   // Get available tokens based on operation
-  const availableTokens = operation === "lock" ? tokens : wrappedTokens;
+  const availableTokens = useMemo(
+    () => (operation === "lock" ? tokens : wrappedTokens),
+    [operation],
+  );
 
-  // Reset amount when token changes to avoid stale values
+  // Reset states when context changes
   useEffect(() => {
     if (selectedToken) {
       setAmount("");
     }
-  }, [selectedToken?.address]);
-
-  // Reset lastProcessedHash when context changes (token, chain, operation)
-  useEffect(() => {
     setLastProcessedHash(null);
+    setCurrentHash(null);
   }, [selectedToken?.address, fromChain.id, toChain.id, operation]);
 
-  // Sync currentHash with wagmi hash and reset when context changes
+  // Sync currentHash with wagmi hash
   useEffect(() => {
     setCurrentHash(hash || null);
   }, [hash]);
 
-  // Reset currentHash when context changes (token, chain, operation)
-  useEffect(() => {
-    setCurrentHash(null);
-  }, [selectedToken?.address, fromChain.id, toChain.id, operation]);
-
-  // Reset loading state when transaction is completed or failed
+  // Reset loading state when transaction is completed, failed, or cancelled
   useEffect(() => {
     if (isConfirmed || (currentHash && !isPending && !isConfirming)) {
       setIsLoading(false);
@@ -247,86 +281,64 @@ export function useBridge() {
     setLastProcessedHash,
   ]);
 
-  // Get token allowance for lock bridge if ERC20
-  const { data: lockAllowance } = useReadContract({
+  // Reset loading state when user cancels transaction (isPending becomes false without currentHash)
+  useEffect(() => {
+    if (!isPending && !currentHash && isLoading) {
+      setIsLoading(false);
+    }
+  }, [isPending, currentHash, isLoading]);
+
+  // Get token allowance for current bridge if ERC20
+  const { data: allowance } = useReadContract({
     address: selectedToken?.address as `0x${string}`,
     abi: erc20Abi,
     functionName: "allowance",
-    args: [address!, contractAddresses.lockBridge as `0x${string}`],
+    args: [address!, currentBridgeAddress as `0x${string}`],
     query: {
-      enabled:
-        selectedToken?.address !==
-          "0x0000000000000000000000000000000000000000" &&
-        !!address &&
-        operation === "lock",
+      enabled: !isNativeEth && !!address && !!selectedToken,
     },
   });
 
-  // Get token allowance for burn bridge if ERC20
-  const { data: burnAllowance } = useReadContract({
-    address: selectedToken?.address as `0x${string}`,
-    abi: erc20Abi,
-    functionName: "allowance",
-    args: [address!, contractAddresses.burnBridge as `0x${string}`],
-    query: {
-      enabled:
-        selectedToken?.address !==
-          "0x0000000000000000000000000000000000000000" &&
-        !!address &&
-        operation === "burn",
-    },
-  });
-
-  // Get current allowance based on operation
-  const allowance = operation === "lock" ? lockAllowance : burnAllowance;
-
-  const handleSwapChains = () => {
+  const handleSwapChains = useCallback(() => {
     setFromChain(toChain);
     setToChain(fromChain);
-  };
+  }, [fromChain, toChain]);
 
   // Custom setter for fromChain that auto-updates toChain
-  const handleFromChainChange = (chain: Chain) => {
+  const handleFromChainChange = useCallback((chain: Chain) => {
     setFromChain(chain);
     // The useEffect will handle updating toChain automatically
-  };
+  }, []);
 
   // Custom setter for toChain that auto-updates fromChain
-  const handleToChainChange = (chain: Chain) => {
-    const sourceChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001,
-    );
-    const targetChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002,
-    );
+  const handleToChainChange = useCallback(
+    (chain: Chain) => {
+      setToChain(chain);
 
-    setToChain(chain);
+      // Update fromChain to be the opposite of toChain
+      if (chain.id === sourceChainId) {
+        // If to is source, from should be target
+        const targetChain = chains.find((c) => c.id === targetChainId);
 
-    // Update fromChain to be the opposite of toChain
-    if (chain.id === sourceChainId) {
-      // If to is source, from should be target
-      const targetChain = chains.find((c) => c.id === targetChainId);
+        if (targetChain && fromChain.id !== targetChainId) {
+          setFromChain(targetChain);
+        }
+      } else if (chain.id === targetChainId) {
+        // If to is target, from should be source
+        const sourceChain = chains.find((c) => c.id === sourceChainId);
 
-      if (targetChain && fromChain.id !== targetChainId) {
-        setFromChain(targetChain);
+        if (sourceChain && fromChain.id !== sourceChainId) {
+          setFromChain(sourceChain);
+        }
       }
-    } else if (chain.id === targetChainId) {
-      // If to is target, from should be source
-      const sourceChain = chains.find((c) => c.id === sourceChainId);
+    },
+    [fromChain, sourceChainId, targetChainId],
+  );
 
-      if (sourceChain && fromChain.id !== sourceChainId) {
-        setFromChain(sourceChain);
-      }
-    }
-  };
-
-  const handleMaxAmount = async () => {
+  const handleMaxAmount = useCallback(async () => {
     if (!selectedToken) {
       return;
     }
-
-    const isNativeEth =
-      selectedToken.address === "0x0000000000000000000000000000000000000000";
 
     // Refetch balance to ensure we have the latest data
     const refreshedBalance = isNativeEth
@@ -340,35 +352,32 @@ export function useBridge() {
         formatUnits(relevantBalance.value, relevantBalance.decimals),
       );
 
-      const maxAmount = isNativeEth
-        ? Math.max(0, balanceInUnits - 0.01) // Reserve 0.01 ETH for gas
-        : balanceInUnits;
+      const maxAmount = Math.max(0, balanceInUnits - GAS_RESERVE_ETH);
 
       // Format to avoid scientific notation for small numbers
       const formattedAmount =
-        maxAmount < 0.000001
-          ? maxAmount.toFixed(18).replace(/\.?0+$/, "")
+        maxAmount < SCIENTIFIC_NOTATION_THRESHOLD
+          ? maxAmount.toFixed(DECIMAL_PRECISION).replace(/\.?0+$/, "")
           : maxAmount.toString();
 
       setAmount(formattedAmount);
     } else {
       setAmount("0");
     }
-  };
+  }, [selectedToken, isNativeEth, refetchEthBalance, refetchTokenBalance]);
 
-  const handleSetSelfAddress = () => {
+  const handleSetSelfAddress = useCallback(() => {
     if (address) {
       setRecipientAddress(address);
     }
-  };
+  }, [address]);
 
-  const refreshBalances = async () => {
+  const refreshBalances = useCallback(async () => {
     // Refresh both ETH and token balances
     const ethRefresh = refetchEthBalance();
-    const tokenRefresh =
-      selectedToken?.address !== "0x0000000000000000000000000000000000000000"
-        ? refetchTokenBalance()
-        : Promise.resolve();
+    const tokenRefresh = !isNativeEth
+      ? refetchTokenBalance()
+      : Promise.resolve();
 
     await Promise.all([ethRefresh, tokenRefresh]);
 
@@ -376,58 +385,72 @@ export function useBridge() {
       // eslint-disable-next-line no-console
       console.log("Balances refreshed manually");
     }
-  };
+  }, [isNativeEth, refetchEthBalance, refetchTokenBalance]);
 
   // Handle token reset when operation changes (determined by chain selection)
   useEffect(() => {
-    const newAvailableTokens = operation === "lock" ? tokens : wrappedTokens;
-
     if (
       selectedToken &&
-      !newAvailableTokens.find((t) => t.address === selectedToken.address)
+      !availableTokens.find((t) => t.address === selectedToken.address)
     ) {
       setSelectedToken(null);
       setAmount("");
     }
-  }, [operation, selectedToken]);
+  }, [operation, selectedToken, availableTokens]);
 
-  const needsApproval = () => {
-    if (
-      !selectedToken ||
-      !amount ||
-      selectedToken.address === "0x0000000000000000000000000000000000000000"
-    ) {
+  const needsApproval = useCallback(() => {
+    if (!selectedToken || !amount || isNativeEth) {
       return false;
     }
 
-    const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
+    try {
+      const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
 
-    return !allowance || allowance < amountBigInt;
-  };
+      // First check if user has sufficient balance
+      if (!currentBalance || amountBigInt > currentBalance.value) {
+        return false; // Don't show approve if insufficient balance
+      }
 
-  const handleApprove = async () => {
+      // Then check if approval is needed
+      return !allowance || allowance < amountBigInt;
+    } catch {
+      return false;
+    }
+  }, [selectedToken, amount, isNativeEth, allowance, currentBalance]);
+
+  const handleApprove = useCallback(async () => {
     if (!selectedToken || !amount) return;
+
+    // Check balance before approving
+    try {
+      const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
+
+      if (!currentBalance || amountBigInt > currentBalance.value) {
+        addToast({
+          title: "Insufficient Balance",
+          description: `You don't have enough ${selectedToken.symbol} tokens.`,
+          color: "warning",
+          shouldShowTimeoutProgress: true,
+        });
+
+        return;
+      }
+    } catch {
+      addToast({
+        title: "Invalid Amount",
+        description: "Please enter a valid amount.",
+        color: "warning",
+        shouldShowTimeoutProgress: true,
+      });
+
+      return;
+    }
 
     try {
       setIsLoading(true);
       const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
 
-      if (typeof window !== "undefined") {
-        // eslint-disable-next-line no-console
-        console.log("=== APPROVE TRANSACTION ===");
-        // eslint-disable-next-line no-console
-        console.log("Target contract:", selectedToken.address);
-        // eslint-disable-next-line no-console
-        console.log("Function: approve");
-        // eslint-disable-next-line no-console
-        console.log("Spender (bridge):", currentBridgeAddress);
-        // eslint-disable-next-line no-console
-        console.log("Amount:", amountBigInt.toString());
-        // eslint-disable-next-line no-console
-        console.log("=========================");
-      }
-
-      writeContract({
+      await writeContract({
         address: selectedToken.address as `0x${string}`,
         abi: erc20Abi,
         functionName: "approve",
@@ -445,21 +468,12 @@ export function useBridge() {
       // Handle error appropriately
       setIsLoading(false);
 
-      // Check if user cancelled the approval
-      const errorMessage = error?.message || error?.toString() || "";
-      const isUserRejection =
-        errorMessage.includes("User rejected") ||
-        errorMessage.includes("user rejected") ||
-        errorMessage.includes("User denied") ||
-        errorMessage.includes("user denied") ||
-        errorMessage.includes("Transaction rejected") ||
-        error?.code === 4001; // Standard error code for user rejection
+      const isUserRejection = isUserRejectionError(error);
 
       if (isUserRejection) {
         // eslint-disable-next-line no-console
         console.log("Approval cancelled by user");
 
-        // Show cancellation toast for approval
         addToast({
           title: "Approval Cancelled",
           description: "You cancelled the token approval.",
@@ -470,7 +484,6 @@ export function useBridge() {
         // eslint-disable-next-line no-console
         console.error("Approval transaction error:", error);
 
-        // Show error toast for approval
         addToast({
           title: "Approval Failed",
           description: `Failed to approve ${selectedToken?.symbol}. Please try again.`,
@@ -479,9 +492,15 @@ export function useBridge() {
         });
       }
     }
-  };
+  }, [
+    selectedToken,
+    amount,
+    currentBridgeAddress,
+    currentBalance,
+    writeContract,
+  ]);
 
-  const handleBridge = async () => {
+  const handleBridge = useCallback(async () => {
     // Validation before proceeding
     const validationIssues = validateTransaction();
 
@@ -489,7 +508,6 @@ export function useBridge() {
       // eslint-disable-next-line no-console
       console.error("Bridge validation failed:", validationIssues);
 
-      // Show validation error toast
       addToast({
         title: "Validation Error",
         description: validationIssues.join(", "),
@@ -503,85 +521,14 @@ export function useBridge() {
     try {
       setIsLoading(true);
 
-      // Debug: Check amount and token details
-      if (typeof window !== "undefined") {
-        // eslint-disable-next-line no-console
-        console.log("=== DEBUG BRIDGE TRANSACTION ===");
-        // eslint-disable-next-line no-console
-        console.log("Input amount string:", amount);
-        // eslint-disable-next-line no-console
-        console.log("Selected token:", selectedToken);
-        // eslint-disable-next-line no-console
-        console.log("Token decimals:", selectedToken?.decimals);
-        // eslint-disable-next-line no-console
-        console.log("Current balance:", currentBalance);
-        // eslint-disable-next-line no-console
-        console.log("Is bridge paused:", isPaused);
-        // eslint-disable-next-line no-console
-        console.log("Connected address:", address);
-      }
-
       const amountBigInt = calculateTokenAmount(
         amount,
         selectedToken!.decimals,
       );
 
-      if (typeof window !== "undefined") {
-        // eslint-disable-next-line no-console
-        console.log(
-          "Parsed BigInt using custom formula:",
-          amountBigInt.toString(),
-        );
-        // eslint-disable-next-line no-console
-        console.log("Expected for 10 tokens:");
-        // eslint-disable-next-line no-console
-        console.log("- ETH (18 decimals):", "10000000000000000000");
-        // eslint-disable-next-line no-console
-        console.log("- USDC (18 decimals):", "10000000000000000000");
-        // eslint-disable-next-line no-console
-        console.log("Balance check - Amount:", amountBigInt.toString());
-        // eslint-disable-next-line no-console
-        console.log(
-          "Balance check - Available:",
-          currentBalance?.value.toString(),
-        );
-        // eslint-disable-next-line no-console
-        console.log("================================");
-      }
-
       if (operation === "lock") {
         // Lock tokens on lock bridge
-        const isNativeToken =
-          selectedToken!.address ===
-          "0x0000000000000000000000000000000000000000";
-
-        if (typeof window !== "undefined") {
-          // eslint-disable-next-line no-console
-          console.log("=== LOCK TRANSACTION ===");
-          // eslint-disable-next-line no-console
-          console.log("Target contract:", contractAddresses.lockBridge);
-          // eslint-disable-next-line no-console
-          console.log("Function: lock");
-          // eslint-disable-next-line no-console
-          console.log("Token address:", selectedToken!.address);
-          // eslint-disable-next-line no-console
-          console.log("Amount:", amountBigInt.toString());
-          // eslint-disable-next-line no-console
-          console.log("Recipient:", recipientAddress);
-          // eslint-disable-next-line no-console
-          console.log("Target chain:", toChain.id);
-          // eslint-disable-next-line no-console
-          console.log("Is native token:", isNativeToken);
-          // eslint-disable-next-line no-console
-          console.log(
-            "Value field:",
-            isNativeToken ? amountBigInt.toString() : "undefined",
-          );
-          // eslint-disable-next-line no-console
-          console.log("======================");
-        }
-
-        writeContract({
+        await writeContract({
           address: contractAddresses.lockBridge as `0x${string}`,
           abi: bridgeAbi,
           functionName: "lock",
@@ -591,30 +538,10 @@ export function useBridge() {
             recipientAddress as `0x${string}`,
             BigInt(toChain.id),
           ],
-          value: isNativeToken ? amountBigInt : undefined,
         });
       } else {
         // Burn wrapped tokens on burn bridge
-        if (typeof window !== "undefined") {
-          // eslint-disable-next-line no-console
-          console.log("=== BURN TRANSACTION ===");
-          // eslint-disable-next-line no-console
-          console.log("Target contract:", contractAddresses.burnBridge);
-          // eslint-disable-next-line no-console
-          console.log("Function: burnWrapped");
-          // eslint-disable-next-line no-console
-          console.log("Token address:", selectedToken!.address);
-          // eslint-disable-next-line no-console
-          console.log("Amount:", amountBigInt.toString());
-          // eslint-disable-next-line no-console
-          console.log("Recipient:", recipientAddress);
-          // eslint-disable-next-line no-console
-          console.log("Source chain:", fromChain.id);
-          // eslint-disable-next-line no-console
-          console.log("======================");
-        }
-
-        writeContract({
+        await writeContract({
           address: contractAddresses.burnBridge as `0x${string}`,
           abi: bridgeAbi,
           functionName: "burnWrapped",
@@ -638,21 +565,12 @@ export function useBridge() {
       // Handle error appropriately
       setIsLoading(false);
 
-      // Check if user cancelled the transaction
-      const errorMessage = error?.message || error?.toString() || "";
-      const isUserRejection =
-        errorMessage.includes("User rejected") ||
-        errorMessage.includes("user rejected") ||
-        errorMessage.includes("User denied") ||
-        errorMessage.includes("user denied") ||
-        errorMessage.includes("Transaction rejected") ||
-        error?.code === 4001; // Standard error code for user rejection
+      const isUserRejection = isUserRejectionError(error);
 
       if (isUserRejection) {
         // eslint-disable-next-line no-console
         console.log("Transaction cancelled by user");
 
-        // Show cancellation toast
         addToast({
           title: "Transaction Cancelled",
           description: "You cancelled the transaction.",
@@ -663,7 +581,6 @@ export function useBridge() {
         // eslint-disable-next-line no-console
         console.error("Bridge transaction error:", error);
 
-        // Show error toast
         addToast({
           title: `${operation === "lock" ? "Lock" : "Burn"} Failed`,
           description: `Failed to ${operation === "lock" ? "lock" : "burn"} ${selectedToken?.symbol}. Please try again.`,
@@ -672,22 +589,28 @@ export function useBridge() {
         });
       }
     }
-  };
+  }, [
+    amount,
+    selectedToken,
+    recipientAddress,
+    operation,
+    toChain.id,
+    fromChain.id,
+    writeContract,
+  ]);
 
-  const canApprove = () => {
+  const canApprove = useCallback(() => {
     // Basic validations
     if (!isConnected || !selectedToken || !amount) {
       return false;
     }
 
     // Only ERC20 tokens need approval
-    if (
-      selectedToken.address === "0x0000000000000000000000000000000000000000"
-    ) {
+    if (isNativeEth) {
       return false;
     }
 
-    // Validate amount format
+    // Validate amount format and balance
     try {
       const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
 
@@ -696,79 +619,82 @@ export function useBridge() {
         return false;
       }
 
+      // Check if user has sufficient balance
+      if (!currentBalance || amountBigInt > currentBalance.value) {
+        return false;
+      }
+
       return true;
     } catch {
       // Invalid amount format
       return false;
     }
-  };
+  }, [isConnected, selectedToken, amount, isNativeEth, currentBalance]);
 
   // Helper function to calculate amount using the correct formula
-  const calculateTokenAmount = (
-    inputAmount: string,
-    decimals: number,
-  ): bigint => {
-    // For your system: const amountRaw = 10n * 10n ** BigInt(decimals)
-    // This means if user inputs "10", it becomes 10 * 10^18 for 18 decimals
-    const baseAmount = BigInt(Math.floor(parseFloat(inputAmount)));
+  const calculateTokenAmount = useCallback(
+    (inputAmount: string, decimals: number): bigint => {
+      // For your system: const amountRaw = 10n * 10n ** BigInt(decimals)
+      // This means if user inputs "10", it becomes 10 * 10^18 for 18 decimals
+      const baseAmount = BigInt(Math.floor(parseFloat(inputAmount)));
 
-    // Calculate 10^decimals using string multiplication since BigInt exponentiation requires ES2016+
-    let decimalMultiplier = BigInt(1);
+      // Calculate 10^decimals using string multiplication since BigInt exponentiation requires ES2016+
+      let decimalMultiplier = BigInt(1);
 
-    for (let i = 0; i < decimals; i++) {
-      decimalMultiplier *= BigInt(10);
-    }
+      for (let i = 0; i < decimals; i++) {
+        decimalMultiplier *= BigInt(10);
+      }
 
-    const amountRaw = baseAmount * decimalMultiplier;
+      const amountRaw = baseAmount * decimalMultiplier;
 
-    return amountRaw;
-  };
+      return amountRaw;
+    },
+    [],
+  );
 
-  const validateTransaction = () => {
+  const validateTransaction = useCallback(() => {
     const issues: string[] = [];
-    const sourceChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001,
-    );
-    const targetChainId = Number(
-      process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002,
-    );
 
-    // Check basic requirements
-    if (!isConnected) {
-      issues.push("Wallet not connected");
-    }
+    const validationRules = [
+      // General checks
+      { condition: !isConnected, message: "Wallet not connected" },
+      { condition: !selectedToken, message: "No token selected" },
+      {
+        condition: !amount || parseFloat(amount) <= 0,
+        message: "Invalid amount",
+      },
+      {
+        condition: !recipientAddress || !isAddress(recipientAddress.trim()),
+        message: "Invalid recipient address",
+      },
 
-    if (!selectedToken) {
-      issues.push("No token selected");
-    }
+      // Chain validation
+      {
+        condition: operation === "lock" && fromChain.id !== sourceChainId,
+        message: `Lock operations must be performed on source chain (${sourceChainId}), but current fromChain is ${fromChain.id}`,
+      },
+      {
+        condition: operation === "burn" && fromChain.id !== targetChainId,
+        message: `Burn operations must be performed on target chain (${targetChainId}), but current fromChain is ${fromChain.id}`,
+      },
 
-    if (!amount || parseFloat(amount) <= 0) {
-      issues.push("Invalid amount");
-    }
+      // Bridge status
+      {
+        condition: isPaused,
+        message: `${operation === "lock" ? "Lock" : "Burn"} bridge is paused`,
+      },
 
-    if (!recipientAddress || !isAddress(recipientAddress.trim())) {
-      issues.push("Invalid recipient address");
-    }
+      // Balance and Allowance checks
+      { condition: needsApproval(), message: "Token approval required" },
+    ];
 
-    // Check chain validation for operations
-    if (operation === "lock" && fromChain.id !== sourceChainId) {
-      issues.push(
-        `Lock operations must be performed on source chain (${sourceChainId}), but current fromChain is ${fromChain.id}`,
-      );
-    }
+    validationRules.forEach((rule) => {
+      if (rule.condition) {
+        issues.push(rule.message);
+      }
+    });
 
-    if (operation === "burn" && fromChain.id !== targetChainId) {
-      issues.push(
-        `Burn operations must be performed on target chain (${targetChainId}), but current fromChain is ${fromChain.id}`,
-      );
-    }
-
-    // Check bridge status
-    if (isPaused) {
-      issues.push(`${operation === "lock" ? "Lock" : "Burn"} bridge is paused`);
-    }
-
-    // Check balance
+    // Handle balance check separately due to try/catch
     if (selectedToken && amount && currentBalance) {
       try {
         const amountBigInt = calculateTokenAmount(
@@ -786,15 +712,23 @@ export function useBridge() {
       }
     }
 
-    // Check allowance for ERC20 tokens
-    if (needsApproval()) {
-      issues.push("Token approval required");
-    }
-
     return issues;
-  };
+  }, [
+    isConnected,
+    selectedToken,
+    amount,
+    recipientAddress,
+    operation,
+    fromChain.id,
+    sourceChainId,
+    targetChainId,
+    isPaused,
+    needsApproval,
+    currentBalance,
+    calculateTokenAmount,
+  ]);
 
-  const canBridge = () => {
+  const canBridge = useCallback(() => {
     // Basic validations
     if (!isConnected || !selectedToken || !amount || !recipientAddress) {
       return false;
@@ -836,7 +770,16 @@ export function useBridge() {
       // Invalid amount format
       return false;
     }
-  };
+  }, [
+    isConnected,
+    selectedToken,
+    amount,
+    recipientAddress,
+    isPaused,
+    needsApproval,
+    currentBalance,
+    calculateTokenAmount,
+  ]);
 
   return {
     // State

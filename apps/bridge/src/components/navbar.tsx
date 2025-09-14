@@ -9,8 +9,6 @@ import NextLink from "next/link";
 
 import WalletConnect from "./wallet-connect";
 
-import { ThemeSwitch } from "@/components/theme-switch";
-
 export const Navbar = () => {
   return (
     <HeroUINavbar
@@ -25,7 +23,7 @@ export const Navbar = () => {
             <div className="h-8 w-8">
               <Image alt="Axiom Logo" height={32} src="/icon.png" width={32} />
             </div>
-            <p className="font-bold text-white">Axiom Bridge</p>
+            <p className="ml-1 text-2xl font-bold text-white">Axiom Bridge</p>
           </NextLink>
         </NavbarBrand>
       </NavbarContent>
@@ -46,7 +44,7 @@ export const Navbar = () => {
       </NavbarContent>
 
       <NavbarContent className="basis-1 sm:hidden" justify="end">
-        <ThemeSwitch />
+        {/* <ThemeSwitch /> */}
         <WalletConnect />
       </NavbarContent>
     </HeroUINavbar>
