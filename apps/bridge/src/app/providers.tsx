@@ -3,10 +3,10 @@
 import type { ThemeProviderProps } from "next-themes";
 
 import { HeroUIProvider } from "@heroui/system";
+import { ToastProvider } from "@heroui/toast";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { useCallback } from "react";
-import { ToastProvider } from "@heroui/toast";
 
 import { WalletProvider } from "@/components/wagmi-provider";
 
@@ -23,6 +23,7 @@ declare module "@react-types/shared" {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars, unused-imports/no-unused-vars
 export function Providers({ children, themeProps }: ProvidersProps) {
   const router = useRouter();
 

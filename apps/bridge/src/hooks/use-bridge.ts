@@ -15,6 +15,8 @@ export interface Chain {
   id: number;
   name: string;
   icon: string;
+  iconUrl: string;
+  iconBackground: string;
 }
 
 export interface Token {
@@ -51,13 +53,17 @@ const isUserRejectionError = (error: any): boolean => {
 export const chains: Chain[] = [
   {
     id: Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001),
-    name: "Local Source",
+    name: "Ethereum",
     icon: "🟩",
+    iconUrl: "/eth.png",
+    iconBackground: "#fff",
   },
   {
     id: Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
-    name: "Local Target",
+    name: "Pione Zero",
     icon: "🟦",
+    iconUrl: "/pzo.png",
+    iconBackground: "#fff",
   },
 ];
 

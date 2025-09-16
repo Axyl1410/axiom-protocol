@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@heroui/button";
-import { Card, CardBody, CardHeader } from "@heroui/card";
+import { Card, CardBody } from "@heroui/card";
 import {
   Dropdown,
   DropdownItem,
@@ -11,11 +11,34 @@ import {
 import { Input } from "@heroui/input";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRightLeft } from "lucide-react";
+import Image from "next/image";
 import { useEffect } from "react";
 import { isAddress } from "viem";
 
 import { chains, useBridge } from "@/hooks/use-bridge";
 import { formatBalance } from "@/lib/utils";
+
+// Helper component for chain icon display
+function ChainIcon({
+  chain,
+}: {
+  chain: { iconUrl: string; iconBackground: string; name: string };
+}) {
+  return (
+    <div
+      className="flex h-6 w-6 items-center justify-center rounded-full"
+      style={{ backgroundColor: chain.iconBackground }}
+    >
+      <Image
+        alt={chain.name}
+        className="h-6 w-6 rounded-full object-contain"
+        height={16}
+        src={chain.iconUrl}
+        width={16}
+      />
+    </div>
+  );
+}
 
 export default function BridgeForm() {
   const {
@@ -99,7 +122,10 @@ export default function BridgeForm() {
                         className="w-full justify-start border-1"
                         variant="bordered"
                       >
-                        {fromChain.icon} {fromChain.name}
+                        <div className="flex items-center gap-2">
+                          <ChainIcon chain={fromChain} />
+                          {fromChain.name}
+                        </div>
                       </Button>
                     </DropdownTrigger>
                     <DropdownMenu
@@ -112,7 +138,10 @@ export default function BridgeForm() {
                     >
                       {chains.map((chain) => (
                         <DropdownItem key={chain.id}>
-                          {chain.icon} {chain.name}
+                          <div className="flex items-center gap-2">
+                            <ChainIcon chain={chain} />
+                            {chain.name}
+                          </div>
                         </DropdownItem>
                       ))}
                     </DropdownMenu>
@@ -143,7 +172,10 @@ export default function BridgeForm() {
                         className="w-full justify-start"
                         variant="bordered"
                       >
-                        {toChain.icon} {toChain.name}
+                        <div className="flex items-center gap-2">
+                          <ChainIcon chain={toChain} />
+                          {toChain.name}
+                        </div>
                       </Button>
                     </DropdownTrigger>
                     <DropdownMenu
@@ -156,7 +188,10 @@ export default function BridgeForm() {
                     >
                       {chains.map((chain) => (
                         <DropdownItem key={chain.id}>
-                          {chain.icon} {chain.name}
+                          <div className="flex items-center gap-2">
+                            <ChainIcon chain={chain} />
+                            {chain.name}
+                          </div>
                         </DropdownItem>
                       ))}
                     </DropdownMenu>
@@ -242,6 +277,32 @@ export default function BridgeForm() {
               </div>
             </motion.div>
 
+            {/* Bridge Contract Info */}
+            {/* <motion.div layout>
+              <Card className="mt-4">
+                <CardHeader className="flex items-center gap-2 pb-2">
+                  <div className="h-2 w-2 rounded-full bg-blue-500" />
+                  <span className="text-sm font-medium">Bridge Contract</span>
+                </CardHeader>
+                <CardBody className="pt-0">
+                  <div className="font-mono text-xs break-all text-gray-600 dark:text-gray-400">
+                    {currentBridgeAddress}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <div
+                      className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
+                    />
+                    <div
+                      className={`absolute h-2 w-2 animate-ping rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
+                    />
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      {isPaused ? "Paused" : "Active"}
+                    </span>
+                  </div>
+                </CardBody>
+              </Card>
+            </motion.div> */}
+
             {/* Recipient Address */}
             <motion.div layout>
               <label
@@ -298,32 +359,6 @@ export default function BridgeForm() {
                     )}
                 </AnimatePresence>
               </div>
-            </motion.div>
-
-            {/* Bridge Contract Info */}
-            <motion.div layout>
-              <Card className="mt-4">
-                <CardHeader className="flex items-center gap-2 pb-2">
-                  <div className="h-2 w-2 rounded-full bg-blue-500" />
-                  <span className="text-sm font-medium">Bridge Contract</span>
-                </CardHeader>
-                <CardBody className="pt-0">
-                  <div className="font-mono text-xs break-all text-gray-600 dark:text-gray-400">
-                    {currentBridgeAddress}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <div
-                      className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
-                    />
-                    <div
-                      className={`absolute h-2 w-2 animate-ping rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
-                    />
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {isPaused ? "Paused" : "Active"}
-                    </span>
-                  </div>
-                </CardBody>
-              </Card>
             </motion.div>
 
             {/* Action Buttons */}
