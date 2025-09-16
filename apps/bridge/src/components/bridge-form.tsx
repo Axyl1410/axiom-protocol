@@ -10,6 +10,7 @@ import {
 } from "@heroui/dropdown";
 import { Input } from "@heroui/input";
 import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRightLeft } from "lucide-react";
 import { useEffect } from "react";
 import { isAddress } from "viem";
 
@@ -77,7 +78,7 @@ export default function BridgeForm() {
         <Card className="mx-auto w-full max-w-lg">
           <motion.div
             layout
-            className="space-y-4 p-6"
+            className="space-y-2 p-6"
             transition={{
               layout: {
                 duration: 0.4,
@@ -124,20 +125,11 @@ export default function BridgeForm() {
                   isIconOnly
                   className="mb-2"
                   size="sm"
-                  variant="flat"
+                  variant="light"
                   onPress={handleSwapChains}
                 >
-                  🔄
+                  <ArrowRightLeft size={16} />
                 </Button>
-                {/* <div
-              className={`rounded px-2 py-1 text-xs font-medium ${
-                operation === "lock"
-                  ? "bg-blue-100 text-blue-800"
-                  : "bg-orange-100 text-orange-800"
-              }`}
-            >
-              {operation.toUpperCase()}
-            </div> */}
               </div>
 
               <div className="flex-1">

@@ -36,6 +36,8 @@ export const localSource = defineChain({
 export const localTarget = defineChain({
   id: Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
   name: "Local Target",
+  // iconUrl: "https://api.dex.pionechain.com/image/icons/pzo.png",
+  // iconBackground: "#000000",
   nativeCurrency: {
     decimals: 18,
     name: "Ethereum",
