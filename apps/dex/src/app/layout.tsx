@@ -1,5 +1,6 @@
 import "@/styles/globals.css";
 import { Link } from "@heroui/link";
+import "@rainbow-me/rainbowkit/styles.css";
 import clsx from "clsx";
 import { Metadata, Viewport } from "next";
 

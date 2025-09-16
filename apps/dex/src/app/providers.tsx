@@ -2,10 +2,13 @@
 
 import type { ThemeProviderProps } from "next-themes";
 
-import * as React from "react";
 import { HeroUIProvider } from "@heroui/system";
+import { ToastProvider } from "@heroui/toast";
 import { useRouter } from "next/navigation";
-import { ThemeProvider as NextThemesProvider } from "next-themes";
+import * as React from "react";
+import { useCallback } from "react";
+
+import { WalletProvider } from "@/components/wagmi-provider";
 
 export interface ProvidersProps {
   children: React.ReactNode;
@@ -20,12 +23,24 @@ declare module "@react-types/shared" {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function Providers({ children, themeProps }: ProvidersProps) {
   const router = useRouter();
 
+  // Memoize navigate function to prevent re-renders
+  const navigate = useCallback(
+    (path: string) => {
+      router.push(path as any);
+    },
+    [router],
+  );
+
   return (
-    <HeroUIProvider navigate={router.push}>
-      <NextThemesProvider {...themeProps}>{children}</NextThemesProvider>
+    <HeroUIProvider navigate={navigate}>
+      <ToastProvider />
+      {/* <NextThemesProvider {...themeProps} enableSystem={true}> */}
+      <WalletProvider>{children}</WalletProvider>
+      {/* </NextThemesProvider> */}
     </HeroUIProvider>
   );
 }
