@@ -1,69 +1,49 @@
 export type SiteConfig = typeof siteConfig;
 
 export const siteConfig = {
-  name: "Next.js + HeroUI",
-  description: "Make beautiful websites regardless of your design experience.",
+  name: "Axiom Dex",
+  description:
+    "The Axiom Dex is a decentralized exchange (DEX) that allows users to trade cryptocurrencies directly from their wallets without the need for an intermediary. It provides a secure and efficient platform for swapping tokens, providing liquidity, and earning rewards through yield farming.",
   navItems: [
     {
-      label: "Home",
+      label: "Swap",
       href: "/",
+    },
+    {
+      label: "Pools",
+      href: "/pools",
+    },
+    {
+      label: "Analytics",
+      href: "/analytics",
     },
     {
       label: "Docs",
       href: "/docs",
     },
-    {
-      label: "Pricing",
-      href: "/pricing",
-    },
-    {
-      label: "Blog",
-      href: "/blog",
-    },
-    {
-      label: "About",
-      href: "/about",
-    },
   ],
   navMenuItems: [
     {
-      label: "Profile",
-      href: "/profile",
+      label: "Portfolio",
+      href: "/portfolio",
     },
     {
-      label: "Dashboard",
-      href: "/dashboard",
-    },
-    {
-      label: "Projects",
-      href: "/projects",
-    },
-    {
-      label: "Team",
-      href: "/team",
-    },
-    {
-      label: "Calendar",
-      href: "/calendar",
+      label: "History",
+      href: "/history",
     },
     {
       label: "Settings",
       href: "/settings",
     },
     {
-      label: "Help & Feedback",
-      href: "/help-feedback",
-    },
-    {
-      label: "Logout",
-      href: "/logout",
+      label: "Help & Support",
+      href: "/help",
     },
   ],
   links: {
-    github: "https://github.com/heroui-inc/heroui",
-    twitter: "https://twitter.com/hero_ui",
-    docs: "https://heroui.com",
-    discord: "https://discord.gg/9b6yyZKmH4",
-    sponsor: "https://patreon.com/jrgarciadev",
+    github: "https://github.com/Axyl1410/axiom-protocol",
+    twitter: "https://twitter.com/axiom_protocol",
+    docs: "https://docs.axiom-protocol.com",
+    discord: "https://discord.gg/axiom-protocol",
   },
 };
