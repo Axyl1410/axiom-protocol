@@ -55,7 +55,7 @@ function SlippageSettings({
         <ModalBody>
           <div className="space-y-4">
             <div>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
+              <p className="mb-2 text-sm text-gray-600 dark:text-gray-400">
                 Slippage tolerance
               </p>
               <div className="grid grid-cols-4 gap-2">
@@ -120,7 +120,7 @@ function SwapConfirmation({
         <ModalHeader className="flex flex-col gap-1">Confirm Swap</ModalHeader>
         <ModalBody>
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 rounded-lg">
+            <div className="flex items-center justify-between rounded-lg bg-gray-50 p-4 dark:bg-gray-800">
               <div className="flex items-center gap-3">
                 <TokenIcon token={fromToken} />
                 <div>
@@ -242,15 +242,15 @@ export default function DexSwapForm() {
         },
       }}
     >
-      <Card className="mx-auto w-full py-4 my-6 max-w-lg">
-        <CardHeader className="flex items-center justify-between pt-0 px-6">
+      <Card className="mx-auto my-6 w-full max-w-lg py-4">
+        <CardHeader className="flex items-center justify-between px-6 pt-0">
           <h2 className="text-xl font-semibold">Swap</h2>
           <Button isIconOnly size="sm" variant="light" onPress={onSlippageOpen}>
             <Settings className="h-4 w-4" />
           </Button>
         </CardHeader>
 
-        <CardBody className="space-y-4  px-6">
+        <CardBody className="space-y-4 px-6">
           {/* From Token */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -261,7 +261,7 @@ export default function DexSwapForm() {
                   {formatBalance(
                     currentBalance.value,
                     currentBalance.decimals,
-                    4
+                    4,
                   )}
                 </span>
               )}
@@ -285,7 +285,7 @@ export default function DexSwapForm() {
                     aria-label="From token selection"
                     onAction={(key) =>
                       setFromToken(
-                        availableTokens.find((t) => t.address === key) || null
+                        availableTokens.find((t) => t.address === key) || null,
                       )
                     }
                   >
@@ -325,7 +325,7 @@ export default function DexSwapForm() {
           </div>
 
           {/* Swap Button */}
-          <div className="flex -mb-2 justify-center">
+          <div className="-mb-2 flex justify-center">
             <Button
               isIconOnly
               size="sm"
@@ -358,7 +358,7 @@ export default function DexSwapForm() {
                     aria-label="To token selection"
                     onAction={(key) =>
                       setToToken(
-                        availableTokens.find((t) => t.address === key) || null
+                        availableTokens.find((t) => t.address === key) || null,
                       )
                     }
                   >
@@ -398,7 +398,7 @@ export default function DexSwapForm() {
               <motion.div
                 key="quote-info"
                 animate={{ opacity: 1, height: "auto" }}
-                className="space-y-2 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg"
+                className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-800"
                 exit={{ opacity: 0, height: 0 }}
                 initial={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.2 }}
@@ -442,8 +442,8 @@ export default function DexSwapForm() {
 
           {/* Pool Information */}
           {currentPool && (
-            <div className="p-3 bg-blue-50 dark:bg-blue-950 rounded-lg">
-              <div className="flex items-center gap-2 text-sm mb-2">
+            <div className="rounded-lg bg-blue-50 p-3 dark:bg-blue-950">
+              <div className="mb-2 flex items-center gap-2 text-sm">
                 <Info className="h-4 w-4 text-blue-500" />
                 <span className="font-medium text-blue-700 dark:text-blue-300">
                   Liquidity Pool
@@ -463,7 +463,7 @@ export default function DexSwapForm() {
 
           {/* Swap Button */}
           <Button
-            className="w-full bg-gradient-to-r from-blue-500 to-purple-600 text-white font-semibold py-3"
+            className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
             color="primary"
             isDisabled={!canSwap}
             isLoading={isLoading}

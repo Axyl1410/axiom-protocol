@@ -30,7 +30,7 @@ export const Navbar = () => {
             <p className="ml-1 text-xl font-bold text-white">Axiom Bridge</p>
           </NextLink>
         </NavbarBrand>
-        <ul className="hidden lg:flex gap-4 text-white justify-start ml-2">
+        <ul className="ml-2 hidden justify-start gap-4 text-white lg:flex">
           {siteConfig.navItems.map((item) => (
             <NavbarItem key={item.href}>
               <NextLink
@@ -46,7 +46,7 @@ export const Navbar = () => {
       </NavbarContent>
 
       <NavbarContent
-        className="hidden sm:flex basis-1/5 sm:basis-full"
+        className="hidden basis-1/5 sm:flex sm:basis-full"
         justify="end"
       >
         {/* <NavbarItem className="hidden sm:flex gap-2">
@@ -77,7 +77,7 @@ export const Navbar = () => {
         <ConnectButton />
       </NavbarContent>
 
-      <NavbarContent className="sm:hidden basis-1 pl-4" justify="end">
+      <NavbarContent className="basis-1 pl-4 sm:hidden" justify="end">
         <ConnectButton />
         {/* <NavbarMenuToggle />  */}
       </NavbarContent>
