@@ -15,7 +15,7 @@ import { WagmiProvider } from "wagmi";
 // Define custom chains
 export const localSource = defineChain({
   id: Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001),
-  name: "Local Source",
+  name: "Ethereum",
   iconUrl: "./eth.png",
   iconBackground: "#fff",
   nativeCurrency: {
@@ -37,7 +37,7 @@ export const localSource = defineChain({
 
 export const localTarget = defineChain({
   id: Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
-  name: "Local Target",
+  name: "Pione Zero",
   iconUrl: "./pzo.png",
   iconBackground: "#fff",
   nativeCurrency: {

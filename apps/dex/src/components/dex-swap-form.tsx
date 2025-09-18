@@ -242,15 +242,15 @@ export default function DexSwapForm() {
         },
       }}
     >
-      <Card className="mx-auto w-full max-w-lg shadow-xl border-0 bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800">
-        <CardHeader className="flex items-center justify-between">
+      <Card className="mx-auto w-full py-4 my-6 max-w-lg">
+        <CardHeader className="flex items-center justify-between pt-0 px-6">
           <h2 className="text-xl font-semibold">Swap</h2>
           <Button isIconOnly size="sm" variant="light" onPress={onSlippageOpen}>
             <Settings className="h-4 w-4" />
           </Button>
         </CardHeader>
 
-        <CardBody className="space-y-4">
+        <CardBody className="space-y-4  px-6">
           {/* From Token */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -261,7 +261,7 @@ export default function DexSwapForm() {
                   {formatBalance(
                     currentBalance.value,
                     currentBalance.decimals,
-                    4,
+                    4
                   )}
                 </span>
               )}
@@ -285,7 +285,7 @@ export default function DexSwapForm() {
                     aria-label="From token selection"
                     onAction={(key) =>
                       setFromToken(
-                        availableTokens.find((t) => t.address === key) || null,
+                        availableTokens.find((t) => t.address === key) || null
                       )
                     }
                   >
@@ -309,13 +309,15 @@ export default function DexSwapForm() {
                 <Input
                   className="w-full"
                   endContent={
-                    <Button size="sm" variant="light" onPress={handleMaxAmount}>
+                    <Button color="primary" size="sm" onPress={handleMaxAmount}>
                       Max
                     </Button>
                   }
+                  min={0}
                   placeholder="0.00"
                   type="number"
                   value={fromAmount}
+                  variant="bordered"
                   onValueChange={setFromAmount}
                 />
               </div>
@@ -323,7 +325,7 @@ export default function DexSwapForm() {
           </div>
 
           {/* Swap Button */}
-          <div className="flex justify-center">
+          <div className="flex -mb-2 justify-center">
             <Button
               isIconOnly
               size="sm"
@@ -356,7 +358,7 @@ export default function DexSwapForm() {
                     aria-label="To token selection"
                     onAction={(key) =>
                       setToToken(
-                        availableTokens.find((t) => t.address === key) || null,
+                        availableTokens.find((t) => t.address === key) || null
                       )
                     }
                   >
@@ -383,6 +385,7 @@ export default function DexSwapForm() {
                   placeholder="0.00"
                   type="number"
                   value={toAmount}
+                  variant="bordered"
                   onValueChange={setToAmount}
                 />
               </div>
