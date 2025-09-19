@@ -49,6 +49,7 @@ export default function BridgeForm() {
     recipientAddress,
     operation,
     isLoading,
+    isTransactionInProgress,
     currentBalance,
     isPaused,
     needsApproval,
@@ -60,6 +61,9 @@ export default function BridgeForm() {
     isPending,
     isConfirming,
     isConfirmed,
+    isApproving,
+    isApprovalConfirmed,
+    approvalHash,
     handleFromChainChange,
     handleToChainChange,
     setSelectedToken,
@@ -368,21 +372,30 @@ export default function BridgeForm() {
                   className="w-full text-white"
                   color="warning"
                   isDisabled={
-                    !canApprove || isLoading || isPending || isConfirming
+                    !canApprove ||
+                    isLoading ||
+                    isApproving ||
+                    isTransactionInProgress
                   }
-                  isLoading={isLoading || isPending || isConfirming}
+                  isLoading={isLoading || isApproving}
                   variant="solid"
                   onPress={handleApprove}
                 >
-                  {isLoading || isPending || isConfirming
+                  {isLoading || isApproving
                     ? "Approving..."
-                    : `Approve ${selectedToken?.symbol}`}
+                    : isTransactionInProgress
+                      ? "Transaction In Progress..."
+                      : `Approve ${selectedToken?.symbol}`}
                 </Button>
               ) : (
                 <Button
                   className="w-full bg-gradient-to-r from-purple-500 to-pink-500 text-white"
                   isDisabled={
-                    !canBridge || isLoading || isPending || isConfirming
+                    !canBridge ||
+                    isLoading ||
+                    isPending ||
+                    isConfirming ||
+                    isTransactionInProgress
                   }
                   isLoading={isLoading || isPending || isConfirming}
                   variant="solid"
@@ -390,11 +403,14 @@ export default function BridgeForm() {
                 >
                   {isLoading || isPending || isConfirming
                     ? "Processing..."
-                    : !recipientAddress || !recipientAddress.trim()
-                      ? "Enter Recipient Address"
-                      : recipientAddress.trim() && !isAddress(recipientAddress)
-                        ? "Invalid Recipient Address"
-                        : `${operation === "lock" ? "Lock" : "Burn"} Tokens`}
+                    : isTransactionInProgress
+                      ? "Transaction In Progress..."
+                      : !recipientAddress || !recipientAddress.trim()
+                        ? "Enter Recipient Address"
+                        : recipientAddress.trim() &&
+                            !isAddress(recipientAddress)
+                          ? "Invalid Recipient Address"
+                          : `${operation === "lock" ? "Lock" : "Burn"} Tokens`}
                 </Button>
               )}
             </motion.div>
@@ -404,110 +420,123 @@ export default function BridgeForm() {
 
       {/* Transaction Status - Outside Card */}
       <AnimatePresence mode="wait">
-        {hash && (
-          <motion.div
-            key="transaction-status"
-            animate={{
-              opacity: 1,
-              y: 0,
-              scaleY: 1,
-            }}
-            exit={{
-              opacity: 0,
-              y: -20,
-              scaleY: 0,
-            }}
-            initial={{
-              opacity: 0,
-              y: 20,
-              scaleY: 0,
-            }}
-            style={{
-              transformOrigin: "top",
-              overflow: "hidden",
-            }}
-            transition={{
-              duration: 0.4,
-              ease: "easeInOut",
-              layout: {
+        {(hash || approvalHash) &&
+          (isPending ||
+            isConfirming ||
+            isApproving ||
+            isConfirmed ||
+            isApprovalConfirmed) && (
+            <motion.div
+              key="transaction-status"
+              animate={{
+                opacity: 1,
+                y: 0,
+                scaleY: 1,
+              }}
+              exit={{
+                opacity: 0,
+                y: -20,
+                scaleY: 0,
+              }}
+              initial={{
+                opacity: 0,
+                y: 20,
+                scaleY: 0,
+              }}
+              style={{
+                transformOrigin: "top",
+                overflow: "hidden",
+              }}
+              transition={{
                 duration: 0.4,
                 ease: "easeInOut",
-              },
-            }}
-          >
-            <Card className="mx-auto mt-4 w-full max-w-lg border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950">
-              <CardBody>
-                <motion.div
-                  animate={{ opacity: 1 }}
-                  initial={{ opacity: 0 }}
-                  transition={{ delay: 0.1 }}
-                >
-                  <p className="text-sm text-blue-700 dark:text-blue-300">
-                    Transaction hash: {hash.slice(0, 10)}...{hash.slice(-8)}
-                  </p>
-                </motion.div>
+                layout: {
+                  duration: 0.4,
+                  ease: "easeInOut",
+                },
+              }}
+            >
+              <Card className="mx-auto mt-4 w-full max-w-lg border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950">
+                <CardBody>
+                  <motion.div
+                    animate={{ opacity: 1 }}
+                    initial={{ opacity: 0 }}
+                    transition={{ delay: 0.1 }}
+                  >
+                    <p className="text-sm text-blue-700 dark:text-blue-300">
+                      {approvalHash && !isApprovalConfirmed
+                        ? "Approval"
+                        : "Bridge"}{" "}
+                      Transaction hash: {(hash || approvalHash)?.slice(0, 10)}
+                      ...
+                      {(hash || approvalHash)?.slice(-8)}
+                    </p>
+                  </motion.div>
 
-                <AnimatePresence mode="wait">
-                  {isConfirming && (
-                    <motion.div
-                      key="confirming"
-                      animate={{ opacity: 1, x: 0 }}
-                      className="mt-2 flex items-center gap-2"
-                      exit={{ opacity: 0, x: 10 }}
-                      initial={{ opacity: 0, x: -10 }}
-                      transition={{ duration: 0.2 }}
-                    >
+                  <AnimatePresence mode="wait">
+                    {(isConfirming || isApproving) && (
                       <motion.div
-                        animate={{ scale: [1, 1.2, 1] }}
-                        className="h-2 w-2 rounded-full bg-blue-500"
-                        transition={{
-                          duration: 1,
-                          ease: "easeInOut",
-                          repeat: Infinity,
-                        }}
-                      />
-                      <p className="text-sm text-blue-600 dark:text-blue-400">
-                        Waiting for confirmation...
-                      </p>
-                    </motion.div>
-                  )}
-
-                  {isConfirmed && (
-                    <motion.div
-                      key="confirmed"
-                      animate={{ opacity: 1 }}
-                      className="mt-2 flex items-center gap-2"
-                      initial={{ opacity: 0 }}
-                      transition={{
-                        duration: 0.4,
-                        ease: "easeOut",
-                      }}
-                    >
-                      <motion.div
-                        animate={{ scale: 1 }}
-                        className="h-2 w-2 rounded-full bg-green-500"
-                        initial={{ scale: 0 }}
-                        transition={{
-                          delay: 0.1,
-                          duration: 0.3,
-                          ease: "backOut",
-                        }}
-                      />
-                      <motion.p
-                        animate={{ opacity: 1 }}
-                        className="text-sm text-green-600 dark:text-green-400"
-                        initial={{ opacity: 0 }}
-                        transition={{ delay: 0.2 }}
+                        key="confirming"
+                        animate={{ opacity: 1, x: 0 }}
+                        className="mt-2 flex items-center gap-2"
+                        exit={{ opacity: 0, x: 10 }}
+                        initial={{ opacity: 0, x: -10 }}
+                        transition={{ duration: 0.2 }}
                       >
-                        Transaction confirmed!
-                      </motion.p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </CardBody>
-            </Card>
-          </motion.div>
-        )}
+                        <motion.div
+                          animate={{ scale: [1, 1.2, 1] }}
+                          className="h-2 w-2 rounded-full bg-blue-500"
+                          transition={{
+                            duration: 1,
+                            ease: "easeInOut",
+                            repeat: Infinity,
+                          }}
+                        />
+                        <p className="text-sm text-blue-600 dark:text-blue-400">
+                          Waiting for confirmation...
+                        </p>
+                      </motion.div>
+                    )}
+
+                    {(isConfirmed || isApprovalConfirmed) && (
+                      <motion.div
+                        key="confirmed"
+                        animate={{ opacity: 1 }}
+                        className="mt-2 flex items-center gap-2"
+                        initial={{ opacity: 0 }}
+                        transition={{
+                          duration: 0.4,
+                          ease: "easeOut",
+                        }}
+                      >
+                        <motion.div
+                          animate={{ scale: 1 }}
+                          className="h-2 w-2 rounded-full bg-green-500"
+                          initial={{ scale: 0 }}
+                          transition={{
+                            delay: 0.1,
+                            duration: 0.3,
+                            ease: "backOut",
+                          }}
+                        />
+                        <motion.p
+                          animate={{ opacity: 1 }}
+                          className="text-sm text-green-600 dark:text-green-400"
+                          initial={{ opacity: 0 }}
+                          transition={{ delay: 0.2 }}
+                        >
+                          {isApprovalConfirmed && !isConfirmed
+                            ? "Approval"
+                            : "Transaction"}{" "}
+                          confirmed!
+                        </motion.p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </CardBody>
+              </Card>
+            </motion.div>
+          )}
       </AnimatePresence>
     </motion.div>
   );

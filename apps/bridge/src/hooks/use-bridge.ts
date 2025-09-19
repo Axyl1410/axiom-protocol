@@ -4,12 +4,15 @@ import { formatUnits, isAddress } from "viem";
 import {
   useAccount,
   useBalance,
+  usePublicClient,
   useReadContract,
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
 
-import { bridgeAbi, contractAddresses, erc20Abi } from "@/config/abi";
+import { useBridgeApproval } from "./use-bridge-approval";
+
+import { bridgeAbi, contractAddresses } from "@/config/abi";
 
 export interface Chain {
   id: number;
@@ -70,8 +73,8 @@ export const chains: Chain[] = [
 export const tokens: Token[] = [
   {
     address: "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512", // ERC20 token address
-    symbol: "USDC",
-    name: "USD Coin",
+    symbol: "ETH",
+    name: "Ethereum",
     decimals: 18, // Fixed to 18 decimals
     icon: "💵",
   },
@@ -80,18 +83,11 @@ export const tokens: Token[] = [
 // Wrapped tokens for burn operations
 export const wrappedTokens: Token[] = [
   {
-    address: "0x5FbDB2315678afecb367f032d93F642f64180aa3", // Wrapped ETH address
+    address: "0x75537828f2ce51be7289709686a69cbfdbb714f1", // Wrapped ETH address
     symbol: "wETH",
     name: "Wrapped Ethereum",
     decimals: 18,
     icon: "🔷",
-  },
-  {
-    address: "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0", // Wrapped USDC address
-    symbol: "wUSDC",
-    name: "Wrapped USD Coin",
-    decimals: 18,
-    icon: "💵",
   },
 ];
 
@@ -107,6 +103,7 @@ export function useBridge() {
     null,
   );
   const [currentHash, setCurrentHash] = useState<string | null>(null);
+  const [isTransactionInProgress, setIsTransactionInProgress] = useState(false);
 
   // Memoized values
   const sourceChainId = useMemo(
@@ -145,9 +142,17 @@ export function useBridge() {
   }, [fromChain, toChain, sourceChainId, targetChainId]);
 
   const { writeContract, data: hash, isPending } = useWriteContract();
+  const publicClient = usePublicClient({
+    chainId: fromChain.id,
+    // Force fresh client to avoid caching issues
+  });
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
     useWaitForTransactionReceipt({
       hash: currentHash as `0x${string}` | undefined,
+      query: {
+        gcTime: 0,
+        staleTime: 0,
+      },
     });
 
   // Check if selected token is native ETH
@@ -156,26 +161,51 @@ export function useBridge() {
     [selectedToken?.address],
   );
 
-  // Get token balance for ERC20 tokens
+  // Check if selected token is a wrapped token (has real address, not native ETH)
+  const isWrappedToken = useMemo(
+    () => !!selectedToken && selectedToken.address !== NATIVE_ETH_ADDRESS,
+    [selectedToken],
+  );
+
+  // Get token balance for ERC20 tokens (including wrapped tokens)
   const { data: tokenBalance, refetch: refetchTokenBalance } = useBalance({
     address: address,
-    token: !isNativeEth ? (selectedToken?.address as `0x${string}`) : undefined,
+    token: isWrappedToken
+      ? (selectedToken?.address as `0x${string}`)
+      : undefined,
+    chainId: fromChain.id,
+    blockTag: "latest", // Use latest block to avoid BlockOutOfRangeError
     query: {
-      enabled: !!address && !!selectedToken && !isNativeEth,
+      enabled: !!address && !!selectedToken && isWrappedToken,
+      retry: 3, // Retry on errors
+      retryDelay: 1000, // 1 second delay between retries
+      gcTime: 0, // Don't cache to avoid stale block numbers
+      staleTime: 0, // Always refetch, don't use stale data
+      refetchOnMount: true, // Always refetch when component mounts
+      refetchOnWindowFocus: true, // Refetch when window gains focus
     },
   });
 
   // Get ETH balance for native ETH
   const { refetch: refetchEthBalance } = useBalance({
     address: address,
+    chainId: fromChain.id,
+    blockTag: "latest", // Use latest block to avoid BlockOutOfRangeError
     query: {
       enabled: !!address,
+      retry: 3, // Retry on errors
+      retryDelay: 1000, // 1 second delay between retries
+      gcTime: 0, // Don't cache to avoid stale block numbers
+      staleTime: 0, // Always refetch, don't use stale data
+      refetchOnMount: true, // Always refetch when component mounts
+      refetchOnWindowFocus: true, // Refetch when window gains focus
     },
   });
 
   // Get current balance based on selected token
   const currentBalance = useMemo(() => {
     if (isNativeEth) {
+      // For native ETH, we don't support it yet, return 0 balance
       return {
         value: BigInt(0),
         decimals: selectedToken?.decimals ?? DECIMAL_PRECISION,
@@ -185,8 +215,14 @@ export function useBridge() {
       } as typeof tokenBalance;
     }
 
-    return tokenBalance;
-  }, [isNativeEth, selectedToken, tokenBalance]);
+    if (isWrappedToken) {
+      // For wrapped tokens (ERC20), return the actual token balance
+      return tokenBalance;
+    }
+
+    // Default case
+    return null;
+  }, [isNativeEth, isWrappedToken, selectedToken, tokenBalance]);
 
   // Get current bridge address based on operation
   const currentBridgeAddress = useMemo(
@@ -197,11 +233,56 @@ export function useBridge() {
     [operation],
   );
 
+  // Use separate approval hook (after currentBridgeAddress is defined)
+  const {
+    needsApproval: needsTokenApproval,
+    isApproving,
+    isConfirmed: isApprovalConfirmed,
+    hash: approvalHash,
+    approve,
+    refreshAllowance,
+  } = useBridgeApproval({
+    token: selectedToken || undefined,
+    amount,
+    spenderAddress: currentBridgeAddress,
+    chainId: fromChain.id,
+  });
+
+  // Refresh allowance is now handled by the approval hook
+
+  // Helper function to calculate amount using the correct formula
+  const calculateTokenAmount = useCallback(
+    (inputAmount: string, decimals: number): bigint => {
+      // For your system: const amountRaw = 10n * 10n ** BigInt(decimals)
+      // This means if user inputs "10", it becomes 10 * 10^18 for 18 decimals
+      const baseAmount = BigInt(Math.floor(parseFloat(inputAmount)));
+
+      // Calculate 10^decimals using string multiplication since BigInt exponentiation requires ES2016+
+      let decimalMultiplier = BigInt(1);
+
+      for (let i = 0; i < decimals; i++) {
+        decimalMultiplier *= BigInt(10);
+      }
+
+      const amountRaw = baseAmount * decimalMultiplier;
+
+      return amountRaw;
+    },
+    [],
+  );
+
   // Check if lock bridge is paused
   const { data: isLockBridgePaused } = useReadContract({
     address: contractAddresses.lockBridge as `0x${string}`,
     abi: bridgeAbi,
     functionName: "paused",
+    blockTag: "latest",
+    query: {
+      gcTime: 0,
+      staleTime: 0,
+      refetchOnMount: true,
+      refetchOnWindowFocus: true,
+    },
   });
 
   // Check if burn bridge is paused
@@ -209,6 +290,13 @@ export function useBridge() {
     address: contractAddresses.burnBridge as `0x${string}`,
     abi: bridgeAbi,
     functionName: "paused",
+    blockTag: "latest",
+    query: {
+      gcTime: 0,
+      staleTime: 0,
+      refetchOnMount: true,
+      refetchOnWindowFocus: true,
+    },
   });
 
   // Get current bridge pause status based on operation
@@ -223,35 +311,106 @@ export function useBridge() {
     [operation],
   );
 
-  // Reset states when context changes
+  // Handle page visibility changes to prevent duplicate transactions
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden && (isPending || isConfirming || isLoading)) {
+        // Page is hidden and transaction is in progress
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line no-console
+          console.log("Page hidden during transaction - preventing duplicate");
+        }
+      } else if (!document.hidden && isTransactionInProgress) {
+        // Page is visible again and transaction was in progress
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line no-console
+          console.log("Page visible again - checking transaction status");
+        }
+      } else if (!document.hidden && selectedToken && isWrappedToken) {
+        // Page is visible again - refresh allowance to get latest state
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line no-console
+          console.log("Page visible again - refreshing allowance");
+        }
+        setTimeout(() => {
+          refreshAllowance();
+        }, 200);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [
+    isPending,
+    isConfirming,
+    isLoading,
+    isTransactionInProgress,
+    selectedToken,
+    isWrappedToken,
+    refreshAllowance,
+  ]);
+
+  // Reset states when context changes (but preserve transaction state)
   useEffect(() => {
     if (selectedToken) {
       setAmount("");
     }
-    setLastProcessedHash(null);
-    setCurrentHash(null);
-  }, [selectedToken?.address, fromChain.id, toChain.id, operation]);
+    // Only reset transaction state if no transaction is in progress and not just switching tabs
+    // Don't reset hash if transaction is still pending or confirming
+    if (
+      !isTransactionInProgress &&
+      !isPending &&
+      !isConfirming &&
+      !currentHash
+    ) {
+      setLastProcessedHash(null);
+    }
+  }, [
+    selectedToken?.address,
+    fromChain.id,
+    toChain.id,
+    operation,
+    isTransactionInProgress,
+    isPending,
+    isConfirming,
+    currentHash,
+  ]);
 
-  // Sync currentHash with wagmi hash
+  // Reset transaction states when chain changes
+  useEffect(() => {
+    // Reset all transaction-related states when fromChain changes
+    setCurrentHash(null);
+    setLastProcessedHash(null);
+    setIsTransactionInProgress(false);
+    setIsLoading(false);
+    // Also reset selected token and form data when chain changes
+    setSelectedToken(null);
+    setAmount("");
+    setRecipientAddress("");
+  }, [fromChain.id]);
+
+  // Sync currentHash with wagmi hash and update transaction state
   useEffect(() => {
     setCurrentHash(hash || null);
+    setIsTransactionInProgress(!!hash);
   }, [hash]);
 
   // Reset loading state when transaction is completed, failed, or cancelled
   useEffect(() => {
     if (isConfirmed || (currentHash && !isPending && !isConfirming)) {
       setIsLoading(false);
+      setIsTransactionInProgress(false);
 
       // Refetch balances after transaction completion
       if (isConfirmed && currentHash && currentHash !== lastProcessedHash) {
         // Always refetch ETH balance
         refetchEthBalance();
 
-        // Refetch token balance if it's an ERC20 token
-        if (
-          selectedToken?.address !==
-          "0x0000000000000000000000000000000000000000"
-        ) {
+        // Refetch token balance if it's a wrapped token (ERC20)
+        if (isWrappedToken) {
           refetchTokenBalance();
         }
 
@@ -287,23 +446,55 @@ export function useBridge() {
     setLastProcessedHash,
   ]);
 
+  // Clear transaction hash after a delay when transaction is completed
+  useEffect(() => {
+    if (isConfirmed && currentHash) {
+      const timer = setTimeout(() => {
+        setCurrentHash(null);
+        setLastProcessedHash(null);
+      }, 5000); // Clear after 5 seconds
+
+      return () => clearTimeout(timer);
+    }
+  }, [isConfirmed, currentHash]);
+
   // Reset loading state when user cancels transaction (isPending becomes false without currentHash)
   useEffect(() => {
     if (!isPending && !currentHash && isLoading) {
       setIsLoading(false);
+      setIsTransactionInProgress(false);
     }
   }, [isPending, currentHash, isLoading]);
 
-  // Get token allowance for current bridge if ERC20
-  const { data: allowance } = useReadContract({
-    address: selectedToken?.address as `0x${string}`,
-    abi: erc20Abi,
-    functionName: "allowance",
-    args: [address!, currentBridgeAddress as `0x${string}`],
-    query: {
-      enabled: !isNativeEth && !!address && !!selectedToken,
-    },
-  });
+  // Refresh allowance after approval is confirmed
+  useEffect(() => {
+    if (isApprovalConfirmed) {
+      // Immediately refresh allowance
+      refreshAllowance();
+      setIsLoading(false); // Reset loading state after approval
+      setIsTransactionInProgress(false); // Reset transaction state
+
+      // Show success toast for approval
+      addToast({
+        title: "Approval Successful!",
+        description: `Successfully approved ${selectedToken?.symbol} for bridge contract`,
+        color: "success",
+        shouldShowTimeoutProgress: true,
+      });
+    }
+  }, [isApprovalConfirmed, refreshAllowance, selectedToken?.symbol]);
+
+  // Clear approval hash after a delay when approval is completed
+  useEffect(() => {
+    if (isApprovalConfirmed && approvalHash) {
+      const timer = setTimeout(() => {
+        // Note: We can't directly clear approvalHash as it comes from the approval hook
+        // The approval hook will handle clearing its own state
+      }, 5000); // Clear after 5 seconds
+
+      return () => clearTimeout(timer);
+    }
+  }, [isApprovalConfirmed, approvalHash]);
 
   const handleSwapChains = useCallback(() => {
     setFromChain(toChain);
@@ -381,7 +572,7 @@ export function useBridge() {
   const refreshBalances = useCallback(async () => {
     // Refresh both ETH and token balances
     const ethRefresh = refetchEthBalance();
-    const tokenRefresh = !isNativeEth
+    const tokenRefresh = isWrappedToken
       ? refetchTokenBalance()
       : Promise.resolve();
 
@@ -391,7 +582,7 @@ export function useBridge() {
       // eslint-disable-next-line no-console
       console.log("Balances refreshed manually");
     }
-  }, [isNativeEth, refetchEthBalance, refetchTokenBalance]);
+  }, [isWrappedToken, refetchEthBalance, refetchTokenBalance]);
 
   // Handle token reset when operation changes (determined by chain selection)
   useEffect(() => {
@@ -405,7 +596,7 @@ export function useBridge() {
   }, [operation, selectedToken, availableTokens]);
 
   const needsApproval = useCallback(() => {
-    if (!selectedToken || !amount || isNativeEth) {
+    if (!selectedToken || !amount || isNativeEth || !isWrappedToken) {
       return false;
     }
 
@@ -417,15 +608,49 @@ export function useBridge() {
         return false; // Don't show approve if insufficient balance
       }
 
-      // Then check if approval is needed
-      return !allowance || allowance < amountBigInt;
+      // Use the approval hook's needsApproval result directly
+      return needsTokenApproval;
     } catch {
       return false;
     }
-  }, [selectedToken, amount, isNativeEth, allowance, currentBalance]);
+  }, [
+    selectedToken,
+    amount,
+    isNativeEth,
+    isWrappedToken,
+    needsTokenApproval,
+    currentBalance,
+    calculateTokenAmount,
+  ]);
 
   const handleApprove = useCallback(async () => {
+    if (typeof window !== "undefined") {
+      // eslint-disable-next-line no-console
+      console.log("handleApprove called:", {
+        selectedToken: selectedToken?.symbol,
+        amount,
+        isTransactionInProgress,
+        isPending,
+        isConfirming,
+        currentBalance: currentBalance?.formatted,
+        canApprove: canApprove(),
+        needsApproval: needsApproval(),
+      });
+    }
+
     if (!selectedToken || !amount) return;
+
+    // Prevent duplicate transactions
+    if (isTransactionInProgress || isPending || isConfirming) {
+      addToast({
+        title: "Transaction In Progress",
+        description: "Please wait for the current transaction to complete.",
+        color: "warning",
+        shouldShowTimeoutProgress: true,
+      });
+
+      return;
+    }
 
     // Check balance before approving
     try {
@@ -454,14 +679,19 @@ export function useBridge() {
 
     try {
       setIsLoading(true);
-      const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
+      setIsTransactionInProgress(true);
 
-      await writeContract({
-        address: selectedToken.address as `0x${string}`,
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [currentBridgeAddress as `0x${string}`, amountBigInt],
-      });
+      if (typeof window !== "undefined") {
+        // eslint-disable-next-line no-console
+        console.log("Calling approve()...");
+      }
+
+      await approve();
+
+      if (typeof window !== "undefined") {
+        // eslint-disable-next-line no-console
+        console.log("approve() completed successfully");
+      }
 
       // Show pending toast when approval is submitted
       addToast({
@@ -473,6 +703,7 @@ export function useBridge() {
     } catch (error: any) {
       // Handle error appropriately
       setIsLoading(false);
+      setIsTransactionInProgress(false);
 
       const isUserRejection = isUserRejectionError(error);
 
@@ -501,12 +732,26 @@ export function useBridge() {
   }, [
     selectedToken,
     amount,
-    currentBridgeAddress,
     currentBalance,
-    writeContract,
+    approve,
+    isTransactionInProgress,
+    isPending,
+    isConfirming,
   ]);
 
   const handleBridge = useCallback(async () => {
+    // Prevent duplicate transactions
+    if (isTransactionInProgress || isPending || isConfirming) {
+      addToast({
+        title: "Transaction In Progress",
+        description: "Please wait for the current transaction to complete.",
+        color: "warning",
+        shouldShowTimeoutProgress: true,
+      });
+
+      return;
+    }
+
     // Validation before proceeding
     const validationIssues = validateTransaction();
 
@@ -526,11 +771,60 @@ export function useBridge() {
 
     try {
       setIsLoading(true);
+      setIsTransactionInProgress(true);
 
       const amountBigInt = calculateTokenAmount(
         amount,
         selectedToken!.decimals,
       );
+
+      // Estimate gas first to avoid MetaMask errors
+      let gasEstimate: bigint | undefined;
+      const contractAddress =
+        operation === "lock"
+          ? (contractAddresses.lockBridge as `0x${string}`)
+          : (contractAddresses.burnBridge as `0x${string}`);
+      const functionName = operation === "lock" ? "lock" : "burnWrapped";
+      const targetChainId =
+        operation === "lock" ? BigInt(toChain.id) : BigInt(fromChain.id);
+
+      if (publicClient) {
+        try {
+          gasEstimate = await publicClient.estimateContractGas({
+            address: contractAddress,
+            abi: bridgeAbi,
+            functionName: functionName as any,
+            args: [
+              selectedToken!.address as `0x${string}`,
+              amountBigInt,
+              recipientAddress as `0x${string}`,
+              targetChainId,
+            ],
+            account: address,
+            blockTag: "latest", // Use latest block to avoid BlockOutOfRangeError
+          });
+
+          if (typeof window !== "undefined") {
+            // eslint-disable-next-line no-console
+            console.log(
+              `Gas estimate for ${operation}:`,
+              gasEstimate.toString(),
+            );
+          }
+        } catch (gasError: any) {
+          console.warn(
+            `Gas estimation failed for ${operation}, proceeding without estimate:`,
+            gasError,
+          );
+
+          // Handle BlockOutOfRangeError specifically
+          if (gasError?.message?.includes("BlockOutOfRangeError")) {
+            console.warn(
+              "BlockOutOfRangeError in gas estimation, this indicates chain reset or RPC issues",
+            );
+          }
+        }
+      }
 
       if (operation === "lock") {
         // Lock tokens on lock bridge
@@ -544,6 +838,9 @@ export function useBridge() {
             recipientAddress as `0x${string}`,
             BigInt(toChain.id),
           ],
+          chainId: fromChain.id,
+          // Add gas buffer if estimate is available
+          ...(gasEstimate && { gas: gasEstimate + gasEstimate / BigInt(10) }), // 10% buffer
         });
       } else {
         // Burn wrapped tokens on burn bridge
@@ -557,6 +854,9 @@ export function useBridge() {
             recipientAddress as `0x${string}`,
             BigInt(fromChain.id),
           ],
+          chainId: fromChain.id,
+          // Add gas buffer if estimate is available
+          ...(gasEstimate && { gas: gasEstimate + gasEstimate / BigInt(10) }), // 10% buffer
         });
       }
 
@@ -570,6 +870,7 @@ export function useBridge() {
     } catch (error: any) {
       // Handle error appropriately
       setIsLoading(false);
+      setIsTransactionInProgress(false);
 
       const isUserRejection = isUserRejectionError(error);
 
@@ -603,6 +904,11 @@ export function useBridge() {
     toChain.id,
     fromChain.id,
     writeContract,
+    publicClient,
+    address,
+    isTransactionInProgress,
+    isPending,
+    isConfirming,
   ]);
 
   const canApprove = useCallback(() => {
@@ -611,8 +917,8 @@ export function useBridge() {
       return false;
     }
 
-    // Only ERC20 tokens need approval
-    if (isNativeEth) {
+    // Only wrapped tokens (ERC20) need approval
+    if (isNativeEth || !isWrappedToken) {
       return false;
     }
 
@@ -635,28 +941,14 @@ export function useBridge() {
       // Invalid amount format
       return false;
     }
-  }, [isConnected, selectedToken, amount, isNativeEth, currentBalance]);
-
-  // Helper function to calculate amount using the correct formula
-  const calculateTokenAmount = useCallback(
-    (inputAmount: string, decimals: number): bigint => {
-      // For your system: const amountRaw = 10n * 10n ** BigInt(decimals)
-      // This means if user inputs "10", it becomes 10 * 10^18 for 18 decimals
-      const baseAmount = BigInt(Math.floor(parseFloat(inputAmount)));
-
-      // Calculate 10^decimals using string multiplication since BigInt exponentiation requires ES2016+
-      let decimalMultiplier = BigInt(1);
-
-      for (let i = 0; i < decimals; i++) {
-        decimalMultiplier *= BigInt(10);
-      }
-
-      const amountRaw = baseAmount * decimalMultiplier;
-
-      return amountRaw;
-    },
-    [],
-  );
+  }, [
+    isConnected,
+    selectedToken,
+    amount,
+    isNativeEth,
+    isWrappedToken,
+    currentBalance,
+  ]);
 
   const validateTransaction = useCallback(() => {
     const issues: string[] = [];
@@ -689,9 +981,6 @@ export function useBridge() {
         condition: isPaused,
         message: `${operation === "lock" ? "Lock" : "Burn"} bridge is paused`,
       },
-
-      // Balance and Allowance checks
-      { condition: needsApproval(), message: "Token approval required" },
     ];
 
     validationRules.forEach((rule) => {
@@ -718,6 +1007,23 @@ export function useBridge() {
       }
     }
 
+    // Only check approval if balance is sufficient
+    if (selectedToken && amount && currentBalance && isWrappedToken) {
+      try {
+        const amountBigInt = calculateTokenAmount(
+          amount,
+          selectedToken.decimals,
+        );
+
+        // Only check approval if user has sufficient balance
+        if (amountBigInt <= currentBalance.value && needsApproval()) {
+          issues.push("Token approval required");
+        }
+      } catch {
+        // Invalid amount format already handled above
+      }
+    }
+
     return issues;
   }, [
     isConnected,
@@ -729,9 +1035,11 @@ export function useBridge() {
     sourceChainId,
     targetChainId,
     isPaused,
-    needsApproval,
     currentBalance,
     calculateTokenAmount,
+    isNativeEth,
+    isWrappedToken,
+    needsApproval,
   ]);
 
   const canBridge = useCallback(() => {
@@ -752,12 +1060,7 @@ export function useBridge() {
       return false;
     }
 
-    // Check if needs approval first
-    if (needsApproval()) {
-      return false;
-    }
-
-    // Validate amount format and balance
+    // Validate amount format and balance first
     try {
       const amountBigInt = calculateTokenAmount(amount, selectedToken.decimals);
 
@@ -768,6 +1071,11 @@ export function useBridge() {
 
       // Check if user has sufficient balance
       if (!currentBalance || amountBigInt > currentBalance.value) {
+        return false;
+      }
+
+      // Only check approval if balance is sufficient
+      if (needsApproval()) {
         return false;
       }
 
@@ -782,9 +1090,9 @@ export function useBridge() {
     amount,
     recipientAddress,
     isPaused,
-    needsApproval,
     currentBalance,
     calculateTokenAmount,
+    needsApproval,
   ]);
 
   return {
@@ -796,10 +1104,13 @@ export function useBridge() {
     recipientAddress,
     operation,
     isLoading,
+    isTransactionInProgress,
 
     // Computed
     currentBalance,
     isPaused,
+    isNativeEth,
+    isWrappedToken,
     needsApproval: needsApproval(),
     canApprove: canApprove(),
     canBridge: canBridge(),
@@ -817,6 +1128,11 @@ export function useBridge() {
     isPending,
     isConfirming,
     isConfirmed,
+
+    // Approval state
+    isApproving,
+    isApprovalConfirmed,
+    approvalHash,
 
     // Actions
     setFromChain,
