@@ -91,7 +91,12 @@ export function useBurn({
     chainId: BURN_CHAIN_ID,
   });
 
-  const { writeContract, data: hash, isPending } = useWriteContract();
+  const {
+    writeContract,
+    data: hash,
+    isPending,
+    reset: resetWrite,
+  } = useWriteContract();
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
     useWaitForTransactionReceipt({
       hash: hash as `0x${string}` | undefined,
@@ -219,6 +224,56 @@ export function useBurn({
   useEffect(() => {
     setIsTransactionInProgress(!!hash);
   }, [hash]);
+
+  // Reset transaction states when chain changes
+  useEffect(() => {
+    if (connectedChainId !== BURN_CHAIN_ID) {
+      setIsLoading(false);
+      setIsTransactionInProgress(false);
+      setIsSwitchingChain(false);
+      resetWrite(); // Reset hash and isConfirmed
+      if (typeof window !== "undefined") {
+        console.log("Burn: Resetting transaction states due to chain change");
+      }
+    }
+  }, [connectedChainId, BURN_CHAIN_ID, resetWrite]);
+
+  // Reset transaction states when token changes
+  useEffect(() => {
+    setIsLoading(false);
+    setIsTransactionInProgress(false);
+    resetWrite(); // Reset hash and isConfirmed
+    if (typeof window !== "undefined") {
+      console.log("Burn: Resetting transaction states due to token change");
+    }
+  }, [selectedToken?.address, resetWrite]);
+
+  // Reset transaction states on mount to avoid stale toasts
+  useEffect(() => {
+    setIsLoading(false);
+    setIsTransactionInProgress(false);
+    setIsSwitchingChain(false);
+    resetWrite(); // Reset hash and isConfirmed
+    if (typeof window !== "undefined") {
+      console.log("Burn: Resetting transaction states on mount");
+    }
+  }, [resetWrite]);
+
+  // Reset transaction states when window regains focus to avoid stale toasts
+  useEffect(() => {
+    const handleFocus = () => {
+      setIsLoading(false);
+      setIsTransactionInProgress(false);
+      setIsSwitchingChain(false);
+      resetWrite(); // Reset hash and isConfirmed
+      if (typeof window !== "undefined") {
+        console.log("Burn: Resetting transaction states on window focus");
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [resetWrite]);
 
   // Reset loading state when transaction is completed, failed, or cancelled
   useEffect(() => {

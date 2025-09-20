@@ -169,8 +169,34 @@ export function useBurnApproval({
   useEffect(() => {
     setAllowance(undefined);
     setAllowanceError(null);
-    resetWrite();
+    setIsSwitchingChain(false);
+    resetWrite(); // This will reset isConfirmed and isApprovalConfirmed
+    if (typeof window !== "undefined") {
+      console.log("Burn Approval: Resetting states due to chain change");
+    }
   }, [BURN_CHAIN_ID, resetWrite]);
+
+  // Reset approval states when token changes
+  useEffect(() => {
+    setAllowance(undefined);
+    setAllowanceError(null);
+    setIsSwitchingChain(false);
+    resetWrite(); // This will reset isConfirmed and isApprovalConfirmed
+    if (typeof window !== "undefined") {
+      console.log("Burn Approval: Resetting states due to token change");
+    }
+  }, [token?.address, resetWrite]);
+
+  // Reset approval states on mount to avoid stale toasts
+  useEffect(() => {
+    setAllowance(undefined);
+    setAllowanceError(null);
+    setIsSwitchingChain(false);
+    resetWrite(); // This will reset isConfirmed and isApprovalConfirmed
+    if (typeof window !== "undefined") {
+      console.log("Burn Approval: Resetting states on mount");
+    }
+  }, [resetWrite]);
 
   // Refresh allowance after approval is confirmed
   useEffect(() => {
