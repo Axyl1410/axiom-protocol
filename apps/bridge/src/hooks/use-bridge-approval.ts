@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { erc20Abi, formatUnits, parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import {
   useAccount,
   usePublicClient,
+  useSwitchChain,
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
+
+import { erc20Abi } from "@/config/abi";
 
 interface Token {
   symbol: string;
@@ -26,16 +29,19 @@ export function useBridgeApproval({
   spenderAddress,
   chainId,
 }: UseBridgeApprovalProps) {
-  const { address } = useAccount();
+  const { address, chainId: connectedChainId } = useAccount();
+  const { switchChain } = useSwitchChain();
   const publicClient = usePublicClient({
     chainId,
-    // Force fresh client to avoid caching issues
   });
 
   // State for allowance
   const [allowance, setAllowance] = useState<bigint | undefined>(undefined);
   const [allowanceLoading, setAllowanceLoading] = useState(false);
   const [allowanceError, setAllowanceError] = useState<Error | null>(null);
+
+  // State for chain switching
+  const [isSwitchingChain, setIsSwitchingChain] = useState(false);
 
   // Approval transaction
   const {
@@ -45,6 +51,13 @@ export function useBridgeApproval({
     error: writeError,
     reset: resetWrite,
   } = useWriteContract();
+
+  // Debug log for writeContract error
+  useEffect(() => {
+    if (writeError && typeof window !== "undefined") {
+      console.error("writeContract error:", writeError);
+    }
+  }, [writeError]);
 
   // Wait for approval transaction confirmation
   const {
@@ -57,12 +70,22 @@ export function useBridgeApproval({
     query: {
       gcTime: 0,
       staleTime: 0,
+      enabled: !!hash, // Only enable when we have a hash
     },
   });
 
   // Manual allowance fetching using publicClient
   const fetchAllowance = useCallback(async () => {
     if (!token || !address || !spenderAddress || !publicClient) {
+      if (typeof window !== "undefined") {
+        console.log("fetchAllowance: Missing required data:", {
+          token: !!token,
+          address: !!address,
+          spenderAddress: !!spenderAddress,
+          publicClient: !!publicClient,
+          chainId,
+        });
+      }
       setAllowance(undefined);
       return;
     }
@@ -84,6 +107,7 @@ export function useBridgeApproval({
           owner: address,
           spender: spenderAddress,
           chainId,
+          publicClientChainId: publicClient.chain?.id,
           blockTag: "latest",
         });
       }
@@ -200,12 +224,57 @@ export function useBridgeApproval({
 
   // Approve token
   const approve = useCallback(async () => {
-    if (!token || !amount || !address || !spenderAddress || !publicClient) {
-      console.error("Missing required data for approval");
+    if (
+      !token ||
+      !amount ||
+      !address ||
+      !spenderAddress ||
+      !publicClient ||
+      !chainId
+    ) {
+      console.error("Missing required data for approval:", {
+        token: !!token,
+        amount: !!amount,
+        address: !!address,
+        spenderAddress: !!spenderAddress,
+        publicClient: !!publicClient,
+        chainId,
+      });
       return;
     }
 
     try {
+      // Check if we need to switch chain
+      if (connectedChainId !== chainId) {
+        if (typeof window !== "undefined") {
+          console.log(
+            "Chain mismatch detected, switching from",
+            connectedChainId,
+            "to",
+            chainId,
+          );
+        }
+
+        if (!switchChain) {
+          throw new Error("Chain switching not available");
+        }
+
+        // Set loading state for chain switching
+        setIsSwitchingChain(true);
+
+        try {
+          // Switch to the required chain
+          await switchChain({ chainId });
+
+          if (typeof window !== "undefined") {
+            console.log("Chain switched successfully to", chainId);
+          }
+        } finally {
+          // Reset loading state
+          setIsSwitchingChain(false);
+        }
+      }
+
       const amountBN = parseUnits(amount, token.decimals);
 
       if (typeof window !== "undefined") {
@@ -215,6 +284,8 @@ export function useBridgeApproval({
           spender: spenderAddress,
           amount: amountBN.toString(),
           chainId,
+          connectedChainId,
+          publicClientChainId: publicClient.chain?.id,
         });
       }
 
@@ -258,6 +329,10 @@ export function useBridgeApproval({
         ...(gasEstimate && { gas: gasEstimate + gasEstimate / BigInt(10) }), // 10% buffer
       };
 
+      if (typeof window !== "undefined") {
+        console.log("Calling writeContract with:", contractCall);
+      }
+
       writeContract(contractCall);
     } catch (error) {
       console.error("Approval failed:", error);
@@ -268,6 +343,8 @@ export function useBridgeApproval({
     address,
     spenderAddress,
     chainId,
+    connectedChainId,
+    switchChain,
     writeContract,
     publicClient,
   ]);
@@ -301,6 +378,9 @@ export function useBridgeApproval({
     isConfirming,
     isConfirmed,
     isApproving: isPending || isConfirming,
+
+    // Chain switching status
+    isSwitchingChain,
 
     // Errors
     error: writeError || confirmError || allowanceError,
