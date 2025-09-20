@@ -1,3 +1,5 @@
+"use client";
+
 import {
   Navbar as HeroUINavbar,
   NavbarBrand,
@@ -10,10 +12,13 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Link } from "lucide-react";
 import Image from "next/image";
 import NextLink from "next/link";
+import { usePathname } from "next/navigation";
 
 import { siteConfig } from "@/config/site";
 
 export const Navbar = () => {
+  const pathname = usePathname();
+
   return (
     <HeroUINavbar
       className="!bg-transparent"
@@ -31,17 +36,24 @@ export const Navbar = () => {
           </NextLink>
         </NavbarBrand>
         <ul className="ml-2 hidden justify-start gap-4 text-white lg:flex">
-          {siteConfig.navItems.map((item) => (
-            <NavbarItem key={item.href}>
-              <NextLink
-                className="data-[active=true]:text-primary data-[active=true]:font-medium"
-                color="foreground"
-                href={item.href}
-              >
-                {item.label}
-              </NextLink>
-            </NavbarItem>
-          ))}
+          {siteConfig.navItems.map((item) => {
+            const isActive = pathname === item.href;
+
+            return (
+              <NavbarItem key={item.href}>
+                <NextLink
+                  className={`text-sm font-medium transition-colors hover:text-blue-300 ${
+                    isActive
+                      ? "border-b-2 border-blue-400 pb-1 text-blue-400"
+                      : "text-white/80 hover:text-white"
+                  }`}
+                  href={item.href}
+                >
+                  {item.label}
+                </NextLink>
+              </NavbarItem>
+            );
+          })}
         </ul>
       </NavbarContent>
 

@@ -1,3 +1,14 @@
 @import "tailwindcss";
 
 @config "../../tailwind.config.js";
+
+/* Hide scrollbar for html */
+html {
+  /* Hide scrollbar for Chrome, Safari and Opera */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Internet Explorer 10+ */
+}
+
+html::-webkit-scrollbar {
+  display: none; /* WebKit */
+}

@@ -20,8 +20,47 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpDown, Info, Settings, TrendingUp } from "lucide-react";
 
-import { useDexSwap } from "@/hooks/use-dex-swap";
+import { useSwap } from "@/hooks/use-swap";
 import { formatBalance } from "@/lib/utils";
+
+// Helper function to get user-friendly error messages
+function getErrorMessage(error: any): string {
+  if (!error) return "An unknown error occurred";
+
+  const errorMessage = error.message || error.toString();
+
+  // Common error patterns and their user-friendly messages
+  if (errorMessage.includes("insufficient funds")) {
+    return "Insufficient balance. Please check your wallet balance and ensure you have enough tokens for the swap plus gas fees.";
+  }
+
+  if (errorMessage.includes("user rejected")) {
+    return "Transaction was cancelled by user. Please try again if you want to proceed with the swap.";
+  }
+
+  if (errorMessage.includes("slippage")) {
+    return "Slippage tolerance exceeded. Try increasing your slippage tolerance or reducing the swap amount.";
+  }
+
+  if (errorMessage.includes("deadline")) {
+    return "Transaction deadline exceeded. Please try again with a fresh transaction.";
+  }
+
+  if (errorMessage.includes("allowance")) {
+    return "Insufficient token allowance. Please approve the token spending first.";
+  }
+
+  if (errorMessage.includes("network")) {
+    return "Network error. Please check your internet connection and try again.";
+  }
+
+  if (errorMessage.includes("gas")) {
+    return "Gas estimation failed. Please try again or increase gas limit.";
+  }
+
+  // Return the original error message if no pattern matches
+  return errorMessage;
+}
 
 // Helper component for token icon display
 function TokenIcon({ token }: { token: { icon: string; symbol: string } }) {
@@ -190,11 +229,16 @@ export default function DexSwapForm() {
     toAmount,
     slippage,
     isLoading,
+    isConfirming,
     quote,
     currentBalance,
-    currentPool,
     canSwap,
     availableTokens,
+    error,
+    isConfirmed,
+    needsApproval,
+    isApproving,
+    isApproved,
     setFromToken,
     setToToken,
     setFromAmount,
@@ -203,7 +247,8 @@ export default function DexSwapForm() {
     handleSwapTokens,
     handleMaxAmount,
     handleSwap,
-  } = useDexSwap();
+    approve,
+  } = useSwap();
 
   const {
     isOpen: isSlippageOpen,
@@ -440,42 +485,137 @@ export default function DexSwapForm() {
             )}
           </AnimatePresence>
 
-          {/* Pool Information */}
-          {currentPool && (
-            <div className="rounded-lg bg-blue-50 p-3 dark:bg-blue-950">
+          {/* Transaction Status */}
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="rounded-lg bg-red-50 p-4 dark:bg-red-950"
+            >
               <div className="mb-2 flex items-center gap-2 text-sm">
-                <Info className="h-4 w-4 text-blue-500" />
-                <span className="font-medium text-blue-700 dark:text-blue-300">
-                  Liquidity Pool
+                <Info className="h-4 w-4 text-red-500" />
+                <span className="font-medium text-red-700 dark:text-red-300">
+                  Transaction Failed
                 </span>
               </div>
-              <div className="text-xs text-blue-600 dark:text-blue-400">
-                <p>
-                  {currentPool.tokenA.symbol}/{currentPool.tokenB.symbol} Pool
+              <div className="text-sm text-red-600 dark:text-red-400">
+                <p className="mb-1 font-medium">Error Details:</p>
+                <p className="rounded border-l-2 border-red-300 bg-red-100 p-2 text-xs dark:border-red-700 dark:bg-red-900">
+                  {getErrorMessage(error)}
                 </p>
-                <p>
-                  Total Liquidity: $
-                  {currentPool.totalLiquidity.toLocaleString()}
-                </p>
+                <div className="mt-2 text-xs">
+                  <p className="font-medium">Possible solutions:</p>
+                  <ul className="mt-1 list-inside list-disc space-y-1">
+                    <li>Check your wallet connection</li>
+                    <li>Ensure sufficient balance for gas fees</li>
+                    <li>Try increasing slippage tolerance</li>
+                    <li>Verify token addresses are correct</li>
+                  </ul>
+                </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
-          {/* Swap Button */}
-          <Button
-            className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
-            color="primary"
-            isDisabled={!canSwap}
-            isLoading={isLoading}
-            size="lg"
-            onPress={handleSwapClick}
-          >
-            {isLoading
-              ? "Swapping..."
-              : canSwap
-                ? "Swap"
-                : "Select tokens to swap"}
-          </Button>
+          {isConfirmed && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="rounded-lg bg-green-50 p-4 dark:bg-green-950"
+            >
+              <div className="flex items-center gap-2 text-sm">
+                <div className="flex h-4 w-4 items-center justify-center rounded-full bg-green-500">
+                  <svg
+                    className="h-2 w-2 text-white"
+                    fill="currentColor"
+                    viewBox="0 0 8 8"
+                  >
+                    <path d="M6.564.75a.75.75 0 0 1 1.06 1.06L3.06 6.314a.75.75 0 0 1-1.06 0L.47 4.784a.75.75 0 0 1 1.06-1.06L2.53 4.784L6.564.75Z" />
+                  </svg>
+                </div>
+                <span className="font-medium text-green-700 dark:text-green-300">
+                  Swap Successful!
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-green-600 dark:text-green-400">
+                Your tokens have been swapped successfully. Transaction
+                confirmed on blockchain.
+              </p>
+            </motion.div>
+          )}
+
+          {/* Approval and Swap Buttons */}
+          <div className="space-y-2">
+            {needsApproval && !isApproved && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3 }}
+              >
+                <Button
+                  className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 py-3 font-semibold text-white"
+                  color="warning"
+                  isLoading={isApproving}
+                  size="lg"
+                  onPress={approve}
+                >
+                  {isApproving ? (
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      Approving {fromToken?.symbol}...
+                    </div>
+                  ) : (
+                    `Approve ${fromToken?.symbol}`
+                  )}
+                </Button>
+                <p className="mt-1 text-center text-xs text-gray-500 dark:text-gray-400">
+                  You need to approve {fromToken?.symbol} before swapping
+                </p>
+              </motion.div>
+            )}
+
+            <Button
+              className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
+              color="primary"
+              isDisabled={!canSwap}
+              isLoading={isLoading && !isApproving}
+              size="lg"
+              onPress={handleSwapClick}
+            >
+              {isLoading && !isApproving ? (
+                <div className="flex items-center gap-2">
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  Processing Swap...
+                </div>
+              ) : isConfirming ? (
+                <div className="flex items-center gap-2">
+                  <div className="h-4 w-4 animate-pulse rounded-full bg-white/20" />
+                  Confirming Transaction...
+                </div>
+              ) : canSwap ? (
+                "Swap Tokens"
+              ) : needsApproval && !isApproved ? (
+                `Approve ${fromToken?.symbol} first`
+              ) : !fromToken || !toToken ? (
+                "Select tokens to swap"
+              ) : !fromAmount || parseFloat(fromAmount) <= 0 ? (
+                "Enter amount to swap"
+              ) : !currentBalance ? (
+                "Loading balance..."
+              ) : parseFloat(fromAmount) >
+                parseFloat(
+                  formatBalance(
+                    currentBalance.value,
+                    currentBalance.decimals,
+                    6,
+                  ),
+                ) ? (
+                "Insufficient balance"
+              ) : (
+                "Swap Tokens"
+              )}
+            </Button>
+          </div>
         </CardBody>
       </Card>
 

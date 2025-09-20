@@ -10,6 +10,10 @@ export const siteConfig = {
       href: "/",
     },
     {
+      label: "Liquidity",
+      href: "/liquidity",
+    },
+    {
       label: "Pools",
       href: "/pools",
     },

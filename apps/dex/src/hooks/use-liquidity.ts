@@ -1,0 +1,379 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Address, formatUnits, parseUnits } from "viem";
+import {
+  useAccount,
+  useBalance,
+  useReadContract,
+  useWaitForTransactionReceipt,
+  useWriteContract,
+} from "wagmi";
+
+import { CONTRACTS, TRADING_CONFIG } from "@/config/contracts";
+import { tokens } from "@/config/tokens";
+import { Token } from "@/types";
+
+export interface LiquidityQuote {
+  tokenAAmount: string;
+  tokenBAmount: string;
+  shareOfPool: number;
+  liquidityTokens: string;
+  priceRatio: number;
+}
+
+export function useLiquidity() {
+  const { address, isConnected } = useAccount();
+  const { writeContract, data: hash, error, isPending } = useWriteContract();
+
+  const [tokenA, setTokenA] = useState<Token | null>(null);
+  const [tokenB, setTokenB] = useState<Token | null>(null);
+  const [tokenAAmount, setTokenAAmount] = useState("");
+  const [tokenBAmount, setTokenBAmount] = useState("");
+  const [slippage, setSlippage] = useState<number>(
+    TRADING_CONFIG.DEFAULT_SLIPPAGE,
+  );
+  const [quote, setQuote] = useState<LiquidityQuote | null>(null);
+
+  // Wait for transaction confirmation
+  const { isLoading: isConfirming, isSuccess: isConfirmed } =
+    useWaitForTransactionReceipt({ hash });
+
+  // Get token A balance
+  const { data: tokenABalance, refetch: refetchTokenABalance } = useBalance({
+    address: address,
+    token:
+      tokenA?.address !== "0x0000000000000000000000000000000000000000"
+        ? (tokenA?.address as Address)
+        : undefined,
+    query: {
+      enabled: !!address && !!tokenA,
+    },
+  });
+
+  // Get token B balance
+  const { data: tokenBBalance, refetch: refetchTokenBBalance } = useBalance({
+    address: address,
+    token:
+      tokenB?.address !== "0x0000000000000000000000000000000000000000"
+        ? (tokenB?.address as Address)
+        : undefined,
+    query: {
+      enabled: !!address && !!tokenB,
+    },
+  });
+
+  // Get ETH balance
+  const { data: ethBalance, refetch: refetchEthBalance } = useBalance({
+    address: address,
+    query: {
+      enabled: !!address,
+    },
+  });
+
+  // Get current balances
+  const currentTokenABalance = useMemo(() => {
+    if (!tokenA) return null;
+
+    if (tokenA.address === "0x0000000000000000000000000000000000000000") {
+      return ethBalance;
+    }
+
+    return tokenABalance;
+  }, [tokenA, ethBalance, tokenABalance]);
+
+  const currentTokenBBalance = useMemo(() => {
+    if (!tokenB) return null;
+
+    if (tokenB.address === "0x0000000000000000000000000000000000000000") {
+      return ethBalance;
+    }
+
+    return tokenBBalance;
+  }, [tokenB, ethBalance, tokenBBalance]);
+
+  // Get pair address
+  const { data: pairAddress } = useReadContract({
+    ...CONTRACTS.FACTORY,
+    functionName: "getPair",
+    args:
+      tokenA && tokenB
+        ? [tokenA.address as Address, tokenB.address as Address]
+        : undefined,
+    query: {
+      enabled: !!tokenA && !!tokenB,
+    },
+  });
+
+  // Get reserves if pair exists
+  const { data: reserves } = useReadContract({
+    address: pairAddress as Address,
+    abi: CONTRACTS.PAIR.abi,
+    functionName: "getReserves",
+    query: {
+      enabled:
+        !!pairAddress &&
+        pairAddress !== "0x0000000000000000000000000000000000000000",
+    },
+  });
+
+  // Quote for optimal amounts using router
+  const { data: quotedAmount } = useReadContract({
+    ...CONTRACTS.ROUTER,
+    functionName: "quote",
+    args:
+      tokenA && tokenB && tokenAAmount
+        ? [
+            parseUnits(tokenAAmount, tokenA.decimals),
+            parseUnits("1000", tokenA.decimals), // Mock reserve A
+            parseUnits("1000", tokenB.decimals), // Mock reserve B
+          ]
+        : undefined,
+    query: {
+      enabled:
+        !!tokenA && !!tokenB && !!tokenAAmount && parseFloat(tokenAAmount) > 0,
+    },
+  });
+
+  // Calculate liquidity quote
+  useEffect(() => {
+    if (tokenA && tokenB && tokenAAmount && quotedAmount) {
+      const tokenBAmountFormatted = formatUnits(
+        quotedAmount as bigint,
+        tokenB.decimals,
+      );
+
+      const newQuote: LiquidityQuote = {
+        tokenAAmount,
+        tokenBAmount: tokenBAmountFormatted,
+        shareOfPool: 0.1, // Mock share - calculate based on actual reserves
+        liquidityTokens: "1000", // Mock LP tokens
+        priceRatio:
+          parseFloat(tokenBAmountFormatted) / parseFloat(tokenAAmount),
+      };
+
+      setQuote(newQuote);
+      setTokenBAmount(tokenBAmountFormatted);
+    } else {
+      setQuote(null);
+    }
+  }, [tokenA, tokenB, tokenAAmount, quotedAmount]);
+
+  // Set max amount for token A
+  const handleMaxTokenA = useCallback(() => {
+    if (!tokenA || !currentTokenABalance) return;
+
+    const balanceInUnits = parseFloat(
+      formatUnits(currentTokenABalance.value, currentTokenABalance.decimals),
+    );
+
+    // Reserve some for gas if it's ETH
+    const maxAmount =
+      tokenA.address === "0x0000000000000000000000000000000000000000"
+        ? Math.max(0, balanceInUnits - 0.01)
+        : balanceInUnits;
+
+    setTokenAAmount(maxAmount.toFixed(6));
+  }, [tokenA, currentTokenABalance]);
+
+  // Set max amount for token B
+  const handleMaxTokenB = useCallback(() => {
+    if (!tokenB || !currentTokenBBalance) return;
+
+    const balanceInUnits = parseFloat(
+      formatUnits(currentTokenBBalance.value, currentTokenBBalance.decimals),
+    );
+
+    // Reserve some for gas if it's ETH
+    const maxAmount =
+      tokenB.address === "0x0000000000000000000000000000000000000000"
+        ? Math.max(0, balanceInUnits - 0.01)
+        : balanceInUnits;
+
+    setTokenBAmount(maxAmount.toFixed(6));
+  }, [tokenB, currentTokenBBalance]);
+
+  // Validate add liquidity
+  const canAddLiquidity = useMemo(() => {
+    if (
+      !isConnected ||
+      !tokenA ||
+      !tokenB ||
+      !tokenAAmount ||
+      !tokenBAmount ||
+      !quote
+    )
+      return false;
+
+    const amountA = parseFloat(tokenAAmount);
+    const amountB = parseFloat(tokenBAmount);
+
+    if (amountA <= 0 || amountB <= 0) return false;
+
+    if (!currentTokenABalance || !currentTokenBBalance) return false;
+
+    const balanceAInUnits = parseFloat(
+      formatUnits(currentTokenABalance.value, currentTokenABalance.decimals),
+    );
+    const balanceBInUnits = parseFloat(
+      formatUnits(currentTokenBBalance.value, currentTokenBBalance.decimals),
+    );
+
+    if (amountA > balanceAInUnits || amountB > balanceBInUnits) return false;
+
+    return true;
+  }, [
+    isConnected,
+    tokenA,
+    tokenB,
+    tokenAAmount,
+    tokenBAmount,
+    quote,
+    currentTokenABalance,
+    currentTokenBBalance,
+  ]);
+
+  // Execute add liquidity
+  const handleAddLiquidity = useCallback(async () => {
+    if (!canAddLiquidity || !quote || !tokenA || !tokenB || !address) return;
+
+    try {
+      // Validate inputs before proceeding
+      if (parseFloat(tokenAAmount) <= 0 || parseFloat(tokenBAmount) <= 0) {
+        throw new Error("Invalid token amounts");
+      }
+
+      if (!currentTokenABalance || !currentTokenBBalance) {
+        throw new Error("Unable to fetch token balances");
+      }
+
+      const balanceAInUnits = parseFloat(
+        formatUnits(currentTokenABalance.value, currentTokenABalance.decimals),
+      );
+      const balanceBInUnits = parseFloat(
+        formatUnits(currentTokenBBalance.value, currentTokenBBalance.decimals),
+      );
+
+      if (parseFloat(tokenAAmount) > balanceAInUnits) {
+        throw new Error(`Insufficient ${tokenA.symbol} balance`);
+      }
+
+      if (parseFloat(tokenBAmount) > balanceBInUnits) {
+        throw new Error(`Insufficient ${tokenB.symbol} balance`);
+      }
+
+      const deadline =
+        Math.floor(Date.now() / 1000) + TRADING_CONFIG.DEADLINE_MINUTES * 60;
+      const amountADesired = parseUnits(tokenAAmount, tokenA.decimals);
+      const amountBDesired = parseUnits(tokenBAmount, tokenB.decimals);
+
+      // Calculate minimum amounts with slippage protection
+      const amountAMin = parseUnits(
+        (parseFloat(tokenAAmount) * (1 - slippage / 100)).toFixed(
+          tokenA.decimals,
+        ),
+        tokenA.decimals,
+      );
+      const amountBMin = parseUnits(
+        (parseFloat(tokenBAmount) * (1 - slippage / 100)).toFixed(
+          tokenB.decimals,
+        ),
+        tokenB.decimals,
+      );
+
+      await writeContract({
+        ...CONTRACTS.ROUTER,
+        functionName: "addLiquidity",
+        args: [
+          tokenA.address as Address,
+          tokenB.address as Address,
+          amountADesired,
+          amountBDesired,
+          amountAMin,
+          amountBMin,
+          address,
+          BigInt(deadline),
+        ],
+      });
+    } catch (err: any) {
+      console.error("Add liquidity failed:", err);
+
+      // Enhanced error logging for debugging
+      if (err.message) {
+        console.error("Error message:", err.message);
+      }
+      if (err.code) {
+        console.error("Error code:", err.code);
+      }
+      if (err.details) {
+        console.error("Error details:", err.details);
+      }
+    }
+  }, [
+    canAddLiquidity,
+    quote,
+    tokenA,
+    tokenB,
+    address,
+    tokenAAmount,
+    tokenBAmount,
+    slippage,
+    currentTokenABalance,
+    currentTokenBBalance,
+    writeContract,
+  ]);
+
+  // Reset form after successful transaction
+  useEffect(() => {
+    if (isConfirmed) {
+      setTokenAAmount("");
+      setTokenBAmount("");
+      setQuote(null);
+
+      // Refresh balances
+      refetchEthBalance();
+      refetchTokenABalance();
+      refetchTokenBBalance();
+    }
+  }, [
+    isConfirmed,
+    refetchEthBalance,
+    refetchTokenABalance,
+    refetchTokenBBalance,
+  ]);
+
+  return {
+    // State
+    tokenA,
+    tokenB,
+    tokenAAmount,
+    tokenBAmount,
+    slippage,
+    quote,
+    currentTokenABalance,
+    currentTokenBBalance,
+    pairAddress,
+    reserves,
+
+    // Loading states
+    isLoading: isPending || isConfirming,
+    isPending,
+    isConfirming,
+    isConfirmed,
+    error,
+
+    // Computed
+    canAddLiquidity,
+    availableTokens: tokens,
+
+    // Actions
+    setTokenA,
+    setTokenB,
+    setTokenAAmount,
+    setTokenBAmount,
+    setSlippage,
+    handleMaxTokenA,
+    handleMaxTokenB,
+    handleAddLiquidity,
+  };
+}
