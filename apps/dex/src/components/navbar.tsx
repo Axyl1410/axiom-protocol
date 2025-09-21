@@ -86,11 +86,11 @@ export const Navbar = () => {
             Sponsor
           </Button>
         </NavbarItem> */}
-        <ConnectButton />
+        <ConnectButton showBalance={false} />
       </NavbarContent>
 
       <NavbarContent className="basis-1 pl-4 sm:hidden" justify="end">
-        <ConnectButton />
+        <ConnectButton showBalance={false} />
         {/* <NavbarMenuToggle />  */}
       </NavbarContent>
 

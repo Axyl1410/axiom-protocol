@@ -57,10 +57,3 @@ export const SWAP_PATHS = {
     "0x5fbdb2315678afecb367f032d93f642f64180aa3", // TokenA
   ],
 } as const;
-
-// Initial liquidity configuration
-export const INITIAL_LIQUIDITY = {
-  TOKEN_A_AMOUNT: "1000000000000000000000", // 1000 TokenA
-  TOKEN_B_AMOUNT: "10000000000000000000000", // 10000 TokenB
-  RATIO: "1:10", // 1 TokenA : 10 TokenB
-} as const;

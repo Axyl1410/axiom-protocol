@@ -117,26 +117,16 @@ export function useLiquidity() {
     },
   });
 
-  // Get pair reserves first
-  const { data: reserves } = useReadContract({
-    address: "0x2b4505C5bDCF77992B289c0CC6b8583b29a82A7a" as Address, // Pair address
-    abi: CONTRACTS.PAIR.abi,
-    functionName: "getReserves",
-    query: {
-      enabled: !!tokenA && !!tokenB,
-    },
-  });
-
   // Quote for optimal amounts using router with real reserves
   const { data: quotedAmount } = useReadContract({
     ...CONTRACTS.ROUTER,
     functionName: "quote",
     args:
-      tokenA && tokenB && tokenAAmount && reserves
+      tokenA && tokenB && tokenAAmount && reserves && Array.isArray(reserves)
         ? [
             parseUnits(tokenAAmount, tokenA.decimals),
-            reserves[0], // Real reserve A
-            reserves[1], // Real reserve B
+            reserves[0] as bigint, // Real reserve A
+            reserves[1] as bigint, // Real reserve B
           ]
         : undefined,
     query: {
@@ -145,7 +135,8 @@ export function useLiquidity() {
         !!tokenB &&
         !!tokenAAmount &&
         parseFloat(tokenAAmount) > 0 &&
-        !!reserves,
+        !!reserves &&
+        Array.isArray(reserves),
     },
   });
 
@@ -161,9 +152,13 @@ export function useLiquidity() {
       let shareOfPool = 0;
       let liquidityTokens = "0";
 
-      if (reserves && reserves.length >= 2) {
-        const reserveA = parseFloat(formatUnits(reserves[0], tokenA.decimals));
-        const reserveB = parseFloat(formatUnits(reserves[1], tokenB.decimals));
+      if (reserves && Array.isArray(reserves) && reserves.length >= 2) {
+        const reserveA = parseFloat(
+          formatUnits(reserves[0] as bigint, tokenA.decimals),
+        );
+        const reserveB = parseFloat(
+          formatUnits(reserves[1] as bigint, tokenB.decimals),
+        );
         const totalLiquidity = Math.sqrt(reserveA * reserveB);
         const newLiquidity = Math.sqrt(
           parseFloat(tokenAAmount) * parseFloat(tokenBAmountFormatted),

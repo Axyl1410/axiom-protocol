@@ -20,9 +20,12 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpDown, Info, Settings, TrendingUp } from "lucide-react";
 
+import { ApprovalButton } from "./approval-button";
+import GasFeeInfo from "./gas-fee-info";
+import { SwapButton } from "./swap-button";
+
 import { useSwap } from "@/hooks/use-swap";
 import { formatBalance } from "@/lib/utils";
-import GasFeeInfo from "./gas-fee-info";
 
 // Helper function to get user-friendly error messages
 function getErrorMessage(error: any): string {
@@ -593,80 +596,29 @@ export default function DexSwapForm() {
               </motion.div>
             )}
 
-            {/* Approval and Swap Buttons */}
+            {/* Conditional Button Display - Only show one button at a time */}
             <div className="space-y-2">
-              {needsApproval && !isApproved && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3 }}
-                >
-                  <Button
-                    className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 py-3 font-semibold text-white"
-                    color="warning"
-                    isLoading={isApproving}
-                    size="lg"
-                    onPress={approve}
-                  >
-                    {isApproving ? (
-                      <div className="flex items-center gap-2">
-                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                        Approving {fromToken?.symbol}...
-                      </div>
-                    ) : (
-                      `Approve ${fromToken?.symbol}`
-                    )}
-                  </Button>
-                  <p className="mt-1 text-center text-xs text-gray-500 dark:text-gray-400">
-                    You need to approve {fromToken?.symbol} before swapping
-                  </p>
-                </motion.div>
+              {needsApproval && !isApproved ? (
+                // Show Approval Button when approval is needed
+                <ApprovalButton
+                  tokenSymbol={fromToken?.symbol || ""}
+                  isApproving={isApproving}
+                  onApprove={approve}
+                />
+              ) : (
+                // Show Swap Button when approval is not needed or already approved
+                <SwapButton
+                  canSwap={canSwap}
+                  isPending={isPending}
+                  isConfirming={isConfirming}
+                  fromToken={fromToken}
+                  toToken={toToken}
+                  fromAmount={fromAmount}
+                  currentBalance={currentBalance}
+                  ethBalance={ethBalance}
+                  onSwap={handleSwapClick}
+                />
               )}
-
-              <Button
-                className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
-                color="primary"
-                isDisabled={!canSwap || isApproving}
-                isLoading={(isPending && !isApproving) || isConfirming}
-                size="lg"
-                onPress={handleSwapClick}
-              >
-                {isPending && !isApproving ? (
-                  <div className="flex items-center gap-2">
-                    Processing Swap...
-                  </div>
-                ) : isConfirming ? (
-                  <div className="flex items-center gap-2">
-                    Confirming Transaction...
-                  </div>
-                ) : canSwap && !needsApproval ? (
-                  "Swap Tokens"
-                ) : needsApproval && !isApproved ? (
-                  `Approve ${fromToken?.symbol} first`
-                ) : !fromToken || !toToken ? (
-                  "Select tokens to swap"
-                ) : !fromAmount || parseFloat(fromAmount) <= 0 ? (
-                  "Enter amount to swap"
-                ) : !currentBalance ? (
-                  "Loading balance..."
-                ) : parseFloat(fromAmount) >
-                  parseFloat(
-                    formatBalance(
-                      currentBalance.value,
-                      currentBalance.decimals,
-                      6,
-                    ),
-                  ) ? (
-                  `Insufficient ${fromToken?.symbol} balance`
-                ) : ethBalance &&
-                  parseFloat(
-                    formatBalance(ethBalance.value, ethBalance.decimals, 6),
-                  ) < 0.01 ? (
-                  "Insufficient ETH for gas fees"
-                ) : (
-                  "Swap Tokens"
-                )}
-              </Button>
 
               {/* Gas Fee Information */}
               <GasFeeInfo className="mt-2" />

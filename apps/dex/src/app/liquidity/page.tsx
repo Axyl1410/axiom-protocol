@@ -8,7 +8,7 @@ export default function LiquidityPage() {
   return (
     <section className="flex flex-col items-center justify-center gap-8 py-8 md:py-10">
       {/* Header */}
-      <motion.div
+      {/* <motion.div
         animate={{
           opacity: 1,
           y: 0,
@@ -66,7 +66,7 @@ export default function LiquidityPage() {
           Provide liquidity to earn trading fees. Add tokens to liquidity pools
           and start earning rewards on the Pione Protocol.
         </motion.p>
-      </motion.div>
+      </motion.div> */}
 
       {/* Liquidity Form */}
       <motion.div
@@ -83,7 +83,7 @@ export default function LiquidityPage() {
         }}
         transition={{
           duration: 0.5,
-          delay: 0.6,
+          // delay: 0.6,
           ease: "easeOut",
         }}
       >

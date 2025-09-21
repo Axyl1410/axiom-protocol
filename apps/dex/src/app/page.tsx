@@ -8,7 +8,7 @@ export default function Home() {
   return (
     <section className="flex flex-col items-center justify-center gap-8 py-8 md:py-10">
       {/* Header */}
-      <motion.div
+      {/* <motion.div
         animate={{
           opacity: 1,
           y: 0,
@@ -66,7 +66,7 @@ export default function Home() {
           Trade tokens instantly with low fees. Connect your wallet and start
           trading on the Pione Protocol.
         </motion.p>
-      </motion.div>
+      </motion.div> */}
 
       {/* Swap Form */}
       <motion.div
@@ -83,7 +83,7 @@ export default function Home() {
         }}
         transition={{
           duration: 0.5,
-          delay: 0.6,
+          // delay: 0.6,
           ease: "easeOut",
         }}
       >

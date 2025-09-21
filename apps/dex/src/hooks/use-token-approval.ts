@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
-import { Address, parseUnits } from "viem";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Address, formatUnits, parseUnits } from "viem";
 import {
   useAccount,
   useReadContract,
@@ -15,6 +15,9 @@ import { Token } from "@/types";
 export function useTokenApproval(token: Token | null, amount: string) {
   const { address } = useAccount();
   const { writeContract, data: hash, isPending } = useWriteContract();
+
+  // Local state to track approval status
+  const [isApprovedLocal, setIsApprovedLocal] = useState(false);
 
   // Wait for approval transaction confirmation
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
@@ -43,6 +46,8 @@ export function useTokenApproval(token: Token | null, amount: string) {
     console.log("  Token:", token?.symbol, "(" + token?.address + ")");
     console.log("  Amount:", amount);
     console.log("  Allowance:", allowance?.toString() || "undefined");
+    console.log("  Router Address:", CONTRACT_ADDRESSES.ROUTER);
+    console.log("  User Address:", address);
 
     // Native ETH doesn't need approval
     if (
@@ -59,21 +64,29 @@ export function useTokenApproval(token: Token | null, amount: string) {
       return false;
     }
 
-    // If allowance is not loaded yet, assume approval is needed
-    if (allowance === undefined) {
-      console.log("  ⏳ Allowance not loaded - assume approval needed");
-      return true;
+    // Check if approval is needed based on transaction status
+    console.log("  🔒 APPROVAL STATUS CHECK");
+    console.log(
+      "  Amount (wei):",
+      amount ? parseUnits(amount, token.decimals).toString() : "0",
+    );
+    console.log("  Allowance (wei):", allowance?.toString() || "undefined");
+    if (allowance) {
+      console.log(
+        "  Allowance (tokens):",
+        formatUnits(allowance as bigint, token.decimals),
+      );
     }
 
-    const amountBN = parseUnits(amount, token.decimals);
-    const needsApprovalResult = (allowance as bigint) < amountBN;
+    // If locally approved, no more approval needed
+    if (isApprovedLocal) {
+      console.log("  Needs Approval: ❌ NO (Locally approved)");
+      return false;
+    }
 
-    console.log("  Amount (wei):", amountBN.toString());
-    console.log("  Allowance (wei):", (allowance as bigint).toString());
-    console.log("  Needs Approval:", needsApprovalResult ? "✅ YES" : "❌ NO");
-
-    return needsApprovalResult;
-  }, [token, amount, allowance]);
+    console.log("  Needs Approval: ✅ YES (Approval required)");
+    return true;
+  }, [token, amount, allowance, isApprovedLocal]);
 
   // Approve token
   const approve = useCallback(async () => {
@@ -105,27 +118,66 @@ export function useTokenApproval(token: Token | null, amount: string) {
     }
   }, [token, amount, address, writeContract, allowance]);
 
-  // Check if actually approved (allowance >= amount)
+  // Set approved status and refetch allowance after successful approval
+  useEffect(() => {
+    if (isConfirmed && refetchAllowance) {
+      console.log("🔄 Refetching allowance after successful approval");
+      refetchAllowance();
+      setIsApprovedLocal(true); // Mark as approved locally
+    }
+  }, [isConfirmed, refetchAllowance]);
+
+  // Reset approval status when amount changes (require new approval for new amount)
+  useEffect(() => {
+    if (amount && parseFloat(amount) > 0) {
+      console.log("🔄 AMOUNT CHANGED - Reset approval status");
+      setIsApprovedLocal(false);
+    }
+  }, [amount]);
+
+  // Debug: Log allowance changes
+  useEffect(() => {
+    if (allowance !== undefined) {
+      console.log("🔄 ALLOWANCE UPDATED:");
+      console.log("  Token:", token?.symbol);
+      console.log("  Amount:", amount);
+      console.log("  New Allowance:", allowance?.toString() || "undefined");
+      console.log(
+        "  Amount (wei):",
+        amount ? parseUnits(amount, token?.decimals || 18).toString() : "0",
+      );
+      console.log(
+        "  Needs Approval:",
+        amount && allowance && allowance !== null
+          ? (allowance as bigint) < parseUnits(amount, token?.decimals || 18)
+          : false,
+      );
+    }
+  }, [allowance, token, amount]);
+
+  // Check if actually approved (true after successful approval transaction)
   const isApproved = useMemo(() => {
     console.log("✅ IS APPROVED CHECK:");
     console.log("  Token:", token?.symbol);
     console.log("  Amount:", amount);
     console.log("  Allowance:", allowance?.toString() || "undefined");
+    console.log("  Is Approved Local:", isApprovedLocal);
 
-    if (!token || !amount || allowance === undefined) {
-      console.log("  ❌ Missing data - not approved");
-      return false;
+    // If locally approved, consider it approved
+    if (isApprovedLocal) {
+      console.log("  Is Approved: ✅ YES (Locally approved)");
+      return true;
     }
 
-    const amountBN = parseUnits(amount, token.decimals);
-    const isApprovedResult = (allowance as bigint) >= amountBN;
+    console.log("  Is Approved: ❌ NO (Not approved)");
+    return false;
+  }, [token, amount, allowance, isApprovedLocal]);
 
-    console.log("  Amount (wei):", amountBN.toString());
-    console.log("  Allowance (wei):", (allowance as bigint).toString());
-    console.log("  Is Approved:", isApprovedResult ? "✅ YES" : "❌ NO");
-
-    return isApprovedResult;
-  }, [token, amount, allowance]);
+  // Function to reset approval status (called after successful swap)
+  const resetApproval = useCallback(() => {
+    console.log("🔄 RESET APPROVAL STATUS");
+    setIsApprovedLocal(false);
+  }, []);
 
   return {
     needsApproval,
@@ -134,5 +186,6 @@ export function useTokenApproval(token: Token | null, amount: string) {
     isApproved,
     approve,
     refetchAllowance,
+    resetApproval,
   };
 }

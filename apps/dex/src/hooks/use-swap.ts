@@ -36,8 +36,15 @@ export function useSwap() {
     useWaitForTransactionReceipt({ hash });
 
   // Token approval for from token
-  const { needsApproval, isApproving, isApproved, approve, allowance } =
-    useTokenApproval(fromToken, fromAmount);
+  const {
+    needsApproval,
+    isApproving,
+    isApproved,
+    approve,
+    allowance,
+    refetchAllowance,
+    resetApproval,
+  } = useTokenApproval(fromToken, fromAmount);
 
   // Get token balance for selected from token
   const { data: tokenBalance, refetch: refetchTokenBalance } = useBalance({
@@ -548,6 +555,16 @@ export function useSwap() {
         refetchEthBalance();
       } else {
         refetchTokenBalance();
+        // Also refetch allowance to update approval status
+        if (refetchAllowance) {
+          console.log("🔄 Refetching allowance after successful swap");
+          refetchAllowance();
+        }
+        // Reset approval status for next swap
+        if (resetApproval) {
+          console.log("🔄 Resetting approval status after successful swap");
+          resetApproval();
+        }
       }
     }
   }, [
@@ -555,6 +572,8 @@ export function useSwap() {
     fromToken,
     refetchEthBalance,
     refetchTokenBalance,
+    refetchAllowance,
+    resetApproval,
     hash,
     fromAmount,
     toToken,
