@@ -22,6 +22,7 @@ import { ArrowUpDown, Info, Settings, TrendingUp } from "lucide-react";
 
 import { useSwap } from "@/hooks/use-swap";
 import { formatBalance } from "@/lib/utils";
+import GasFeeInfo from "./gas-fee-info";
 
 // Helper function to get user-friendly error messages
 function getErrorMessage(error: any): string {
@@ -228,7 +229,7 @@ export default function DexSwapForm() {
     fromAmount,
     toAmount,
     slippage,
-    isLoading,
+    isPending,
     isConfirming,
     quote,
     currentBalance,
@@ -239,6 +240,7 @@ export default function DexSwapForm() {
     needsApproval,
     isApproving,
     isApproved,
+    ethBalance,
     setFromToken,
     setToToken,
     setFromAmount,
@@ -274,17 +276,12 @@ export default function DexSwapForm() {
 
   return (
     <motion.div
-      layout
-      animate={{ height: "auto", opacity: 1, y: 0 }}
       className="w-full"
-      initial={{ height: "auto", opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.4,
-        ease: "easeInOut",
-        layout: {
-          duration: 0.4,
-          ease: "easeInOut",
-        },
+        duration: 0.3,
+        ease: "easeOut",
       }}
     >
       <Card className="mx-auto my-6 w-full max-w-lg py-4">
@@ -296,325 +293,384 @@ export default function DexSwapForm() {
         </CardHeader>
 
         <CardBody className="space-y-4 px-6">
-          {/* From Token */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-gray-600">From</p>
-              {currentBalance && (
-                <span className="text-sm text-gray-500">
-                  Balance:{" "}
-                  {formatBalance(
-                    currentBalance.value,
-                    currentBalance.decimals,
-                    4,
-                  )}
-                </span>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <div className="w-32">
-                <Dropdown>
-                  <DropdownTrigger>
-                    <Button className="w-full justify-start" variant="bordered">
-                      {fromToken ? (
-                        <div className="flex items-center gap-2">
-                          <TokenIcon token={fromToken} />
-                          {fromToken.symbol}
-                        </div>
-                      ) : (
-                        "Select Token"
-                      )}
-                    </Button>
-                  </DropdownTrigger>
-                  <DropdownMenu
-                    aria-label="From token selection"
-                    onAction={(key) =>
-                      setFromToken(
-                        availableTokens.find((t) => t.address === key) || null,
-                      )
-                    }
-                  >
-                    {availableTokens.map((token) => (
-                      <DropdownItem key={token.address}>
-                        <div className="flex items-center gap-2">
-                          <TokenIcon token={token} />
-                          <div>
-                            <p className="font-medium">{token.symbol}</p>
-                            <p className="text-xs text-gray-500">
-                              {token.name}
-                            </p>
+          {/* Container for smooth layout transitions */}
+          <div className="space-y-4">
+            {/* From Token */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-gray-600">From</p>
+                {currentBalance && (
+                  <span className="text-sm text-gray-500">
+                    Balance:{" "}
+                    {formatBalance(
+                      currentBalance.value,
+                      currentBalance.decimals,
+                      4,
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <div className="w-32">
+                  <Dropdown>
+                    <DropdownTrigger>
+                      <Button
+                        className="w-full justify-start"
+                        variant="bordered"
+                      >
+                        {fromToken ? (
+                          <div className="flex items-center gap-2">
+                            <TokenIcon token={fromToken} />
+                            {fromToken.symbol}
                           </div>
-                        </div>
-                      </DropdownItem>
-                    ))}
-                  </DropdownMenu>
-                </Dropdown>
-              </div>
-              <div className="flex-1">
-                <Input
-                  className="w-full"
-                  endContent={
-                    <Button color="primary" size="sm" onPress={handleMaxAmount}>
-                      Max
-                    </Button>
-                  }
-                  min={0}
-                  placeholder="0.00"
-                  type="number"
-                  value={fromAmount}
-                  variant="bordered"
-                  onValueChange={setFromAmount}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Swap Button */}
-          <div className="-mb-2 flex justify-center">
-            <Button
-              isIconOnly
-              size="sm"
-              variant="light"
-              onPress={handleSwapTokens}
-            >
-              <ArrowUpDown className="h-4 w-4" />
-            </Button>
-          </div>
-
-          {/* To Token */}
-          <div className="space-y-2">
-            <p className="text-sm font-medium text-gray-600">To</p>
-            <div className="flex gap-2">
-              <div className="w-32">
-                <Dropdown>
-                  <DropdownTrigger>
-                    <Button className="w-full justify-start" variant="bordered">
-                      {toToken ? (
-                        <div className="flex items-center gap-2">
-                          <TokenIcon token={toToken} />
-                          {toToken.symbol}
-                        </div>
-                      ) : (
-                        "Select Token"
-                      )}
-                    </Button>
-                  </DropdownTrigger>
-                  <DropdownMenu
-                    aria-label="To token selection"
-                    onAction={(key) =>
-                      setToToken(
-                        availableTokens.find((t) => t.address === key) || null,
-                      )
-                    }
-                  >
-                    {availableTokens.map((token) => (
-                      <DropdownItem key={token.address}>
-                        <div className="flex items-center gap-2">
-                          <TokenIcon token={token} />
-                          <div>
-                            <p className="font-medium">{token.symbol}</p>
-                            <p className="text-xs text-gray-500">
-                              {token.name}
-                            </p>
-                          </div>
-                        </div>
-                      </DropdownItem>
-                    ))}
-                  </DropdownMenu>
-                </Dropdown>
-              </div>
-              <div className="flex-1">
-                <Input
-                  isReadOnly
-                  className="w-full"
-                  placeholder="0.00"
-                  type="number"
-                  value={toAmount}
-                  variant="bordered"
-                  onValueChange={setToAmount}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Quote Information */}
-          <AnimatePresence mode="wait">
-            {quote && (
-              <motion.div
-                key="quote-info"
-                animate={{ opacity: 1, height: "auto" }}
-                className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-800"
-                exit={{ opacity: 0, height: 0 }}
-                initial={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.2 }}
-              >
-                <div className="flex items-center gap-2 text-sm">
-                  <TrendingUp className="h-4 w-4 text-blue-500" />
-                  <span className="font-medium">Quote Details</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Rate</span>
-                    <span>
-                      1 {fromToken?.symbol} = {quote.rate.toFixed(6)}{" "}
-                      {toToken?.symbol}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Price Impact</span>
-                    <span
-                      className={
-                        quote.priceImpact > 5
-                          ? "text-red-500"
-                          : "text-green-500"
+                        ) : (
+                          "Select Token"
+                        )}
+                      </Button>
+                    </DropdownTrigger>
+                    <DropdownMenu
+                      aria-label="From token selection"
+                      onAction={(key) =>
+                        setFromToken(
+                          availableTokens.find((t) => t.address === key) ||
+                            null,
+                        )
                       }
                     >
-                      {quote.priceImpact.toFixed(2)}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Trading Fee</span>
-                    <span>{quote.fee}%</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Slippage</span>
-                    <span>{slippage}%</span>
-                  </div>
+                      {availableTokens.map((token) => (
+                        <DropdownItem key={token.address}>
+                          <div className="flex items-center gap-2">
+                            <TokenIcon token={token} />
+                            <div>
+                              <p className="font-medium">{token.symbol}</p>
+                              <p className="text-xs text-gray-500">
+                                {token.name}
+                              </p>
+                            </div>
+                          </div>
+                        </DropdownItem>
+                      ))}
+                    </DropdownMenu>
+                  </Dropdown>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Transaction Status */}
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="rounded-lg bg-red-50 p-4 dark:bg-red-950"
-            >
-              <div className="mb-2 flex items-center gap-2 text-sm">
-                <Info className="h-4 w-4 text-red-500" />
-                <span className="font-medium text-red-700 dark:text-red-300">
-                  Transaction Failed
-                </span>
-              </div>
-              <div className="text-sm text-red-600 dark:text-red-400">
-                <p className="mb-1 font-medium">Error Details:</p>
-                <p className="rounded border-l-2 border-red-300 bg-red-100 p-2 text-xs dark:border-red-700 dark:bg-red-900">
-                  {getErrorMessage(error)}
-                </p>
-                <div className="mt-2 text-xs">
-                  <p className="font-medium">Possible solutions:</p>
-                  <ul className="mt-1 list-inside list-disc space-y-1">
-                    <li>Check your wallet connection</li>
-                    <li>Ensure sufficient balance for gas fees</li>
-                    <li>Try increasing slippage tolerance</li>
-                    <li>Verify token addresses are correct</li>
-                  </ul>
+                <div className="flex-1">
+                  <Input
+                    className="w-full"
+                    endContent={
+                      <Button
+                        color="primary"
+                        size="sm"
+                        onPress={handleMaxAmount}
+                      >
+                        Max
+                      </Button>
+                    }
+                    min={0}
+                    placeholder="0.00"
+                    type="number"
+                    value={fromAmount}
+                    variant="bordered"
+                    onValueChange={setFromAmount}
+                  />
                 </div>
               </div>
-            </motion.div>
-          )}
+            </div>
 
-          {isConfirmed && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="rounded-lg bg-green-50 p-4 dark:bg-green-950"
-            >
-              <div className="flex items-center gap-2 text-sm">
-                <div className="flex h-4 w-4 items-center justify-center rounded-full bg-green-500">
-                  <svg
-                    className="h-2 w-2 text-white"
-                    fill="currentColor"
-                    viewBox="0 0 8 8"
-                  >
-                    <path d="M6.564.75a.75.75 0 0 1 1.06 1.06L3.06 6.314a.75.75 0 0 1-1.06 0L.47 4.784a.75.75 0 0 1 1.06-1.06L2.53 4.784L6.564.75Z" />
-                  </svg>
-                </div>
-                <span className="font-medium text-green-700 dark:text-green-300">
-                  Swap Successful!
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-green-600 dark:text-green-400">
-                Your tokens have been swapped successfully. Transaction
-                confirmed on blockchain.
-              </p>
-            </motion.div>
-          )}
-
-          {/* Approval and Swap Buttons */}
-          <div className="space-y-2">
-            {needsApproval && !isApproved && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
+            {/* Swap Button */}
+            <div className="-mb-2 flex justify-center">
+              <Button
+                isIconOnly
+                size="sm"
+                variant="light"
+                onPress={handleSwapTokens}
               >
-                <Button
-                  className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 py-3 font-semibold text-white"
-                  color="warning"
-                  isLoading={isApproving}
-                  size="lg"
-                  onPress={approve}
+                <ArrowUpDown className="h-4 w-4" />
+              </Button>
+            </div>
+
+            {/* To Token */}
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-gray-600">To</p>
+              <div className="flex gap-2">
+                <div className="w-32">
+                  <Dropdown>
+                    <DropdownTrigger>
+                      <Button
+                        className="w-full justify-start"
+                        variant="bordered"
+                      >
+                        {toToken ? (
+                          <div className="flex items-center gap-2">
+                            <TokenIcon token={toToken} />
+                            {toToken.symbol}
+                          </div>
+                        ) : (
+                          "Select Token"
+                        )}
+                      </Button>
+                    </DropdownTrigger>
+                    <DropdownMenu
+                      aria-label="To token selection"
+                      onAction={(key) =>
+                        setToToken(
+                          availableTokens.find((t) => t.address === key) ||
+                            null,
+                        )
+                      }
+                    >
+                      {availableTokens.map((token) => (
+                        <DropdownItem key={token.address}>
+                          <div className="flex items-center gap-2">
+                            <TokenIcon token={token} />
+                            <div>
+                              <p className="font-medium">{token.symbol}</p>
+                              <p className="text-xs text-gray-500">
+                                {token.name}
+                              </p>
+                            </div>
+                          </div>
+                        </DropdownItem>
+                      ))}
+                    </DropdownMenu>
+                  </Dropdown>
+                </div>
+                <div className="flex-1">
+                  <Input
+                    isReadOnly
+                    className="w-full"
+                    placeholder="0.00"
+                    type="number"
+                    value={toAmount}
+                    variant="bordered"
+                    onValueChange={setToAmount}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Quote Information */}
+            <AnimatePresence mode="wait">
+              {quote && (
+                <motion.div
+                  key="quote-info"
+                  initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    scale: 1,
+                    transition: {
+                      duration: 0.3,
+                      ease: "easeOut",
+                      staggerChildren: 0.1,
+                    },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    y: -10,
+                    scale: 0.95,
+                    transition: { duration: 0.2 },
+                  }}
+                  className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-800"
                 >
-                  {isApproving ? (
-                    <div className="flex items-center gap-2">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      Approving {fromToken?.symbol}...
-                    </div>
-                  ) : (
-                    `Approve ${fromToken?.symbol}`
-                  )}
-                </Button>
-                <p className="mt-1 text-center text-xs text-gray-500 dark:text-gray-400">
-                  You need to approve {fromToken?.symbol} before swapping
+                  <div className="flex items-center gap-2 text-sm">
+                    <TrendingUp className="h-4 w-4 text-blue-500" />
+                    <span className="font-medium">Quote Details</span>
+                  </div>
+                  <motion.div
+                    className="grid grid-cols-2 gap-2 text-xs"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.1, duration: 0.2 }}
+                  >
+                    <motion.div
+                      className="flex justify-between"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.1 }}
+                    >
+                      <span className="text-gray-600">Rate</span>
+                      <span>
+                        1 {fromToken?.symbol} = {quote.rate.toFixed(6)}{" "}
+                        {toToken?.symbol}
+                      </span>
+                    </motion.div>
+                    <motion.div
+                      className="flex justify-between"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.15 }}
+                    >
+                      <span className="text-gray-600">Price Impact</span>
+                      <span
+                        className={
+                          quote.priceImpact > 5
+                            ? "text-red-500"
+                            : "text-green-500"
+                        }
+                      >
+                        {quote.priceImpact.toFixed(2)}%
+                      </span>
+                    </motion.div>
+                    <motion.div
+                      className="flex justify-between"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.2 }}
+                    >
+                      <span className="text-gray-600">Trading Fee</span>
+                      <span>{quote.fee}%</span>
+                    </motion.div>
+                    <motion.div
+                      className="flex justify-between"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.25 }}
+                    >
+                      <span className="text-gray-600">Slippage</span>
+                      <span>{slippage}%</span>
+                    </motion.div>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Transaction Status */}
+            {error && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="rounded-lg bg-red-50 p-4 dark:bg-red-950"
+              >
+                <div className="mb-2 flex items-center gap-2 text-sm">
+                  <Info className="h-4 w-4 text-red-500" />
+                  <span className="font-medium text-red-700 dark:text-red-300">
+                    Transaction Failed
+                  </span>
+                </div>
+                <div className="text-sm text-red-600 dark:text-red-400">
+                  <p className="mb-1 font-medium">Error Details:</p>
+                  <p className="rounded border-l-2 border-red-300 bg-red-100 p-2 text-xs dark:border-red-700 dark:bg-red-900">
+                    {getErrorMessage(error)}
+                  </p>
+                  <div className="mt-2 text-xs">
+                    <p className="font-medium">Possible solutions:</p>
+                    <ul className="mt-1 list-inside list-disc space-y-1">
+                      <li>Check your wallet connection</li>
+                      <li>Ensure sufficient balance for gas fees</li>
+                      <li>Try increasing slippage tolerance</li>
+                      <li>Verify token addresses are correct</li>
+                    </ul>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {isConfirmed && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="rounded-lg bg-green-50 p-4 dark:bg-green-950"
+              >
+                <div className="flex items-center gap-2 text-sm">
+                  <div className="flex h-4 w-4 items-center justify-center rounded-full bg-green-500">
+                    <svg
+                      className="h-2 w-2 text-white"
+                      fill="currentColor"
+                      viewBox="0 0 8 8"
+                    >
+                      <path d="M6.564.75a.75.75 0 0 1 1.06 1.06L3.06 6.314a.75.75 0 0 1-1.06 0L.47 4.784a.75.75 0 0 1 1.06-1.06L2.53 4.784L6.564.75Z" />
+                    </svg>
+                  </div>
+                  <span className="font-medium text-green-700 dark:text-green-300">
+                    Swap Successful!
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-green-600 dark:text-green-400">
+                  Your tokens have been swapped successfully. Transaction
+                  confirmed on blockchain.
                 </p>
               </motion.div>
             )}
 
-            <Button
-              className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
-              color="primary"
-              isDisabled={!canSwap}
-              isLoading={isLoading && !isApproving}
-              size="lg"
-              onPress={handleSwapClick}
-            >
-              {isLoading && !isApproving ? (
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  Processing Swap...
-                </div>
-              ) : isConfirming ? (
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 animate-pulse rounded-full bg-white/20" />
-                  Confirming Transaction...
-                </div>
-              ) : canSwap ? (
-                "Swap Tokens"
-              ) : needsApproval && !isApproved ? (
-                `Approve ${fromToken?.symbol} first`
-              ) : !fromToken || !toToken ? (
-                "Select tokens to swap"
-              ) : !fromAmount || parseFloat(fromAmount) <= 0 ? (
-                "Enter amount to swap"
-              ) : !currentBalance ? (
-                "Loading balance..."
-              ) : parseFloat(fromAmount) >
-                parseFloat(
-                  formatBalance(
-                    currentBalance.value,
-                    currentBalance.decimals,
-                    6,
-                  ),
-                ) ? (
-                "Insufficient balance"
-              ) : (
-                "Swap Tokens"
+            {/* Approval and Swap Buttons */}
+            <div className="space-y-2">
+              {needsApproval && !isApproved && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3 }}
+                >
+                  <Button
+                    className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 py-3 font-semibold text-white"
+                    color="warning"
+                    isLoading={isApproving}
+                    size="lg"
+                    onPress={approve}
+                  >
+                    {isApproving ? (
+                      <div className="flex items-center gap-2">
+                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                        Approving {fromToken?.symbol}...
+                      </div>
+                    ) : (
+                      `Approve ${fromToken?.symbol}`
+                    )}
+                  </Button>
+                  <p className="mt-1 text-center text-xs text-gray-500 dark:text-gray-400">
+                    You need to approve {fromToken?.symbol} before swapping
+                  </p>
+                </motion.div>
               )}
-            </Button>
+
+              <Button
+                className="w-full bg-gradient-to-r from-blue-500 to-purple-600 py-3 font-semibold text-white"
+                color="primary"
+                isDisabled={!canSwap || isApproving}
+                isLoading={(isPending && !isApproving) || isConfirming}
+                size="lg"
+                onPress={handleSwapClick}
+              >
+                {isPending && !isApproving ? (
+                  <div className="flex items-center gap-2">
+                    Processing Swap...
+                  </div>
+                ) : isConfirming ? (
+                  <div className="flex items-center gap-2">
+                    Confirming Transaction...
+                  </div>
+                ) : canSwap && !needsApproval ? (
+                  "Swap Tokens"
+                ) : needsApproval && !isApproved ? (
+                  `Approve ${fromToken?.symbol} first`
+                ) : !fromToken || !toToken ? (
+                  "Select tokens to swap"
+                ) : !fromAmount || parseFloat(fromAmount) <= 0 ? (
+                  "Enter amount to swap"
+                ) : !currentBalance ? (
+                  "Loading balance..."
+                ) : parseFloat(fromAmount) >
+                  parseFloat(
+                    formatBalance(
+                      currentBalance.value,
+                      currentBalance.decimals,
+                      6,
+                    ),
+                  ) ? (
+                  `Insufficient ${fromToken?.symbol} balance`
+                ) : ethBalance &&
+                  parseFloat(
+                    formatBalance(ethBalance.value, ethBalance.decimals, 6),
+                  ) < 0.01 ? (
+                  "Insufficient ETH for gas fees"
+                ) : (
+                  "Swap Tokens"
+                )}
+              </Button>
+
+              {/* Gas Fee Information */}
+              <GasFeeInfo className="mt-2" />
+            </div>
           </div>
         </CardBody>
       </Card>

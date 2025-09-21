@@ -12,31 +12,9 @@ import { useMemo } from "react";
 import { defineChain } from "viem";
 import { WagmiProvider } from "wagmi";
 
-// Define custom chains
-export const localSource = defineChain({
-  id: Number(process.env.NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID || 5001),
-  name: "Ethereum",
-  iconUrl: "./eth.png",
-  iconBackground: "#fff",
-  nativeCurrency: {
-    decimals: 18,
-    name: "Ethereum",
-    symbol: "ETH",
-  },
-  rpcUrls: {
-    default: {
-      http: [
-        process.env.NEXT_PUBLIC_LOCAL_SOURCE_RPC || "http://127.0.0.1:8545",
-      ],
-    },
-  },
-  blockExplorers: {
-    default: { name: "Local Explorer", url: "http://localhost:8545" },
-  },
-});
-
-export const localTarget = defineChain({
-  id: Number(process.env.NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID || 5002),
+// Define single chain configuration
+export const localChain = defineChain({
+  id: Number(process.env.LOCAL_TARGET_CHAIN_ID || 5002),
   name: "Pione Zero",
   iconUrl: "./pzo.png",
   iconBackground: "#fff",
@@ -47,9 +25,7 @@ export const localTarget = defineChain({
   },
   rpcUrls: {
     default: {
-      http: [
-        process.env.NEXT_PUBLIC_LOCAL_TARGET_RPC || "http://127.0.0.1:9545",
-      ],
+      http: [process.env.LOCAL_TARGET_RPC || "http://127.0.0.1:9545"],
     },
   },
   blockExplorers: {
@@ -58,9 +34,9 @@ export const localTarget = defineChain({
 });
 
 const config = getDefaultConfig({
-  appName: "Axiom Bridge",
+  appName: "Axiom DEX",
   projectId: process.env.NEXT_PUBLIC_APP_ID!,
-  chains: [localSource, localTarget],
+  chains: [localChain], // Only one chain
   ssr: true, // If your dApp uses server side rendering (SSR)
 });
 

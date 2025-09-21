@@ -117,21 +117,35 @@ export function useLiquidity() {
     },
   });
 
-  // Quote for optimal amounts using router
+  // Get pair reserves first
+  const { data: reserves } = useReadContract({
+    address: "0x2b4505C5bDCF77992B289c0CC6b8583b29a82A7a" as Address, // Pair address
+    abi: CONTRACTS.PAIR.abi,
+    functionName: "getReserves",
+    query: {
+      enabled: !!tokenA && !!tokenB,
+    },
+  });
+
+  // Quote for optimal amounts using router with real reserves
   const { data: quotedAmount } = useReadContract({
     ...CONTRACTS.ROUTER,
     functionName: "quote",
     args:
-      tokenA && tokenB && tokenAAmount
+      tokenA && tokenB && tokenAAmount && reserves
         ? [
             parseUnits(tokenAAmount, tokenA.decimals),
-            parseUnits("1000", tokenA.decimals), // Mock reserve A
-            parseUnits("1000", tokenB.decimals), // Mock reserve B
+            reserves[0], // Real reserve A
+            reserves[1], // Real reserve B
           ]
         : undefined,
     query: {
       enabled:
-        !!tokenA && !!tokenB && !!tokenAAmount && parseFloat(tokenAAmount) > 0,
+        !!tokenA &&
+        !!tokenB &&
+        !!tokenAAmount &&
+        parseFloat(tokenAAmount) > 0 &&
+        !!reserves,
     },
   });
 
@@ -143,11 +157,26 @@ export function useLiquidity() {
         tokenB.decimals,
       );
 
+      // Calculate real share of pool based on reserves
+      let shareOfPool = 0;
+      let liquidityTokens = "0";
+
+      if (reserves && reserves.length >= 2) {
+        const reserveA = parseFloat(formatUnits(reserves[0], tokenA.decimals));
+        const reserveB = parseFloat(formatUnits(reserves[1], tokenB.decimals));
+        const totalLiquidity = Math.sqrt(reserveA * reserveB);
+        const newLiquidity = Math.sqrt(
+          parseFloat(tokenAAmount) * parseFloat(tokenBAmountFormatted),
+        );
+        shareOfPool = (newLiquidity / (totalLiquidity + newLiquidity)) * 100;
+        liquidityTokens = newLiquidity.toFixed(6);
+      }
+
       const newQuote: LiquidityQuote = {
         tokenAAmount,
         tokenBAmount: tokenBAmountFormatted,
-        shareOfPool: 0.1, // Mock share - calculate based on actual reserves
-        liquidityTokens: "1000", // Mock LP tokens
+        shareOfPool,
+        liquidityTokens,
         priceRatio:
           parseFloat(tokenBAmountFormatted) / parseFloat(tokenAAmount),
       };
@@ -221,6 +250,17 @@ export function useLiquidity() {
 
     if (amountA > balanceAInUnits || amountB > balanceBInUnits) return false;
 
+    // Check if user has enough ETH for gas fees
+    if (!ethBalance) return false;
+
+    const ethBalanceInUnits = parseFloat(
+      formatUnits(ethBalance.value, ethBalance.decimals),
+    );
+
+    // Reserve minimum ETH for gas (0.01 ETH should be enough for most transactions)
+    const minEthForGas = 0.01;
+    if (ethBalanceInUnits < minEthForGas) return false;
+
     return true;
   }, [
     isConnected,
@@ -231,6 +271,7 @@ export function useLiquidity() {
     quote,
     currentTokenABalance,
     currentTokenBBalance,
+    ethBalance,
   ]);
 
   // Execute add liquidity
@@ -341,6 +382,14 @@ export function useLiquidity() {
     refetchTokenABalance,
     refetchTokenBBalance,
   ]);
+
+  // Reset loading states when error occurs or transaction is rejected
+  useEffect(() => {
+    if (error) {
+      // Error occurred, loading states will be automatically reset by wagmi
+      console.log("Liquidity error:", error);
+    }
+  }, [error]);
 
   return {
     // State

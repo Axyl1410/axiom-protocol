@@ -10,7 +10,6 @@ export interface Token {
   name: string;
   decimals: number;
   icon: string;
-  price?: number; // USD price for mock calculations
 }
 
 export interface SwapPair {
