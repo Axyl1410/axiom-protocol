@@ -1,5 +1,6 @@
 "use client";
 
+import { addToast } from "@heroui/toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Address, formatUnits, parseUnits } from "viem";
 import {
@@ -115,6 +116,15 @@ export function useTokenApproval(token: Token | null, amount: string) {
       });
     } catch (err) {
       console.error("Approval failed:", err);
+
+      // Show error toast
+      addToast({
+        title: "Approval Failed",
+        description:
+          err instanceof Error ? err.message : "Failed to approve token",
+        color: "danger",
+        shouldShowTimeoutProgress: true,
+      });
     }
   }, [token, amount, address, writeContract, allowance]);
 
@@ -124,8 +134,16 @@ export function useTokenApproval(token: Token | null, amount: string) {
       console.log("🔄 Refetching allowance after successful approval");
       refetchAllowance();
       setIsApprovedLocal(true); // Mark as approved locally
+
+      // Show success toast
+      addToast({
+        title: "Approval Successful!",
+        description: `${token?.symbol} has been approved for swapping`,
+        color: "success",
+        shouldShowTimeoutProgress: true,
+      });
     }
-  }, [isConfirmed, refetchAllowance]);
+  }, [isConfirmed, refetchAllowance, token?.symbol]);
 
   // Reset approval status when amount changes (require new approval for new amount)
   useEffect(() => {

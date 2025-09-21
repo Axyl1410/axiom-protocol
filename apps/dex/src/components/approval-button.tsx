@@ -3,8 +3,6 @@
 import { Button } from "@heroui/button";
 import { motion } from "framer-motion";
 
-import { LoadingScreen } from "./loading";
-
 interface ApprovalButtonProps {
   tokenSymbol: string;
   isApproving: boolean;
@@ -24,10 +22,10 @@ export function ApprovalButton({
       {/* {isApproving && <LoadingScreen />} */}
 
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
         className={className}
+        initial={{ opacity: 0, y: 10 }}
+        transition={{ duration: 0.3 }}
       >
         <Button
           className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 py-3 font-semibold text-white"

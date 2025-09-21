@@ -1,5 +1,6 @@
 "use client";
 
+import { addToast } from "@heroui/toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Address, formatUnits, parseUnits } from "viem";
 import {
@@ -344,6 +345,14 @@ export function useLiquidity() {
       if (err.details) {
         console.error("Error details:", err.details);
       }
+
+      // Show error toast
+      addToast({
+        title: "Add Liquidity Failed",
+        description: err.message || "Failed to add liquidity",
+        color: "danger",
+        shouldShowTimeoutProgress: true,
+      });
     }
   }, [
     canAddLiquidity,
@@ -362,6 +371,14 @@ export function useLiquidity() {
   // Reset form after successful transaction
   useEffect(() => {
     if (isConfirmed) {
+      // Show success toast
+      addToast({
+        title: "Liquidity Added Successfully!",
+        description: `Added ${tokenAAmount} ${tokenA?.symbol} and ${tokenBAmount} ${tokenB?.symbol} to the pool`,
+        color: "success",
+        shouldShowTimeoutProgress: true,
+      });
+
       setTokenAAmount("");
       setTokenBAmount("");
       setQuote(null);
@@ -376,6 +393,10 @@ export function useLiquidity() {
     refetchEthBalance,
     refetchTokenABalance,
     refetchTokenBBalance,
+    tokenAAmount,
+    tokenBAmount,
+    tokenA?.symbol,
+    tokenB?.symbol,
   ]);
 
   // Reset loading states when error occurs or transaction is rejected
@@ -383,6 +404,14 @@ export function useLiquidity() {
     if (error) {
       // Error occurred, loading states will be automatically reset by wagmi
       console.log("Liquidity error:", error);
+
+      // Show error toast
+      addToast({
+        title: "Transaction Failed",
+        description: error.message || "Failed to add liquidity",
+        color: "danger",
+        shouldShowTimeoutProgress: true,
+      });
     }
   }, [error]);
 

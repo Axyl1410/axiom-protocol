@@ -279,9 +279,9 @@ export default function DexSwapForm() {
 
   return (
     <motion.div
+      animate={{ opacity: 1, y: 0 }}
       className="w-full"
       initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
       transition={{
         duration: 0.3,
         ease: "easeOut",
@@ -456,7 +456,6 @@ export default function DexSwapForm() {
               {quote && (
                 <motion.div
                   key="quote-info"
-                  initial={{ opacity: 0, y: -10, scale: 0.95 }}
                   animate={{
                     opacity: 1,
                     y: 0,
@@ -467,28 +466,29 @@ export default function DexSwapForm() {
                       staggerChildren: 0.1,
                     },
                   }}
+                  className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-800"
                   exit={{
                     opacity: 0,
                     y: -10,
                     scale: 0.95,
                     transition: { duration: 0.2 },
                   }}
-                  className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-800"
+                  initial={{ opacity: 0, y: -10, scale: 0.95 }}
                 >
                   <div className="flex items-center gap-2 text-sm">
                     <TrendingUp className="h-4 w-4 text-blue-500" />
                     <span className="font-medium">Quote Details</span>
                   </div>
                   <motion.div
+                    animate={{ opacity: 1 }}
                     className="grid grid-cols-2 gap-2 text-xs"
                     initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
                     transition={{ delay: 0.1, duration: 0.2 }}
                   >
                     <motion.div
+                      animate={{ opacity: 1, x: 0 }}
                       className="flex justify-between"
                       initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.1 }}
                     >
                       <span className="text-gray-600">Rate</span>
@@ -498,9 +498,9 @@ export default function DexSwapForm() {
                       </span>
                     </motion.div>
                     <motion.div
+                      animate={{ opacity: 1, x: 0 }}
                       className="flex justify-between"
                       initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.15 }}
                     >
                       <span className="text-gray-600">Price Impact</span>
@@ -515,18 +515,18 @@ export default function DexSwapForm() {
                       </span>
                     </motion.div>
                     <motion.div
+                      animate={{ opacity: 1, x: 0 }}
                       className="flex justify-between"
                       initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.2 }}
                     >
                       <span className="text-gray-600">Trading Fee</span>
                       <span>{quote.fee}%</span>
                     </motion.div>
                     <motion.div
+                      animate={{ opacity: 1, x: 0 }}
                       className="flex justify-between"
                       initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.25 }}
                     >
                       <span className="text-gray-600">Slippage</span>
@@ -540,10 +540,10 @@ export default function DexSwapForm() {
             {/* Transaction Status */}
             {error && (
               <motion.div
-                initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
                 className="rounded-lg bg-red-50 p-4 dark:bg-red-950"
+                exit={{ opacity: 0, y: -10 }}
+                initial={{ opacity: 0, y: -10 }}
               >
                 <div className="mb-2 flex items-center gap-2 text-sm">
                   <Info className="h-4 w-4 text-red-500" />
@@ -571,9 +571,9 @@ export default function DexSwapForm() {
 
             {isConfirmed && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 className="rounded-lg bg-green-50 p-4 dark:bg-green-950"
+                initial={{ opacity: 0, scale: 0.95 }}
               >
                 <div className="flex items-center gap-2 text-sm">
                   <div className="flex h-4 w-4 items-center justify-center rounded-full bg-green-500">
@@ -601,21 +601,21 @@ export default function DexSwapForm() {
               {needsApproval && !isApproved ? (
                 // Show Approval Button when approval is needed
                 <ApprovalButton
-                  tokenSymbol={fromToken?.symbol || ""}
                   isApproving={isApproving}
+                  tokenSymbol={fromToken?.symbol || ""}
                   onApprove={approve}
                 />
               ) : (
                 // Show Swap Button when approval is not needed or already approved
                 <SwapButton
                   canSwap={canSwap}
-                  isPending={isPending}
-                  isConfirming={isConfirming}
-                  fromToken={fromToken}
-                  toToken={toToken}
-                  fromAmount={fromAmount}
                   currentBalance={currentBalance}
                   ethBalance={ethBalance}
+                  fromAmount={fromAmount}
+                  fromToken={fromToken}
+                  isConfirming={isConfirming}
+                  isPending={isPending}
+                  toToken={toToken}
                   onSwap={handleSwapClick}
                 />
               )}
