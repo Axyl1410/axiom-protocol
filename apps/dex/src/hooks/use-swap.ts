@@ -6,7 +6,6 @@ import { Address, formatUnits, parseUnits } from "viem";
 import {
   useAccount,
   useBalance,
-  usePublicClient,
   useReadContract,
   useWaitForTransactionReceipt,
   useWriteContract,
@@ -20,7 +19,6 @@ import { SwapQuote, Token } from "@/types";
 
 export function useSwap() {
   const { address, isConnected } = useAccount();
-  const publicClient = usePublicClient();
   const { writeContract, data: hash, error, isPending } = useWriteContract();
 
   const [fromToken, setFromTokenState] = useState<Token | null>(null);
@@ -30,11 +28,6 @@ export function useSwap() {
   const setFromToken = useCallback(
     (token: Token | null) => {
       setFromTokenState(token);
-
-      // Reset transaction hash when user changes token
-      if (hash) {
-        console.log("🔄 User changed from token - previous hash will be reset");
-      }
     },
     [hash],
   );
@@ -43,11 +36,6 @@ export function useSwap() {
   const setToToken = useCallback(
     (token: Token | null) => {
       setToTokenState(token);
-
-      // Reset transaction hash when user changes token
-      if (hash) {
-        console.log("🔄 User changed to token - previous hash will be reset");
-      }
     },
     [hash],
   );
@@ -77,7 +65,6 @@ export function useSwap() {
     isApproving,
     isApproved,
     approve,
-    allowance,
     refetchAllowance,
     resetApproval,
   } = useTokenApproval(fromToken, fromAmount);
@@ -114,16 +101,7 @@ export function useSwap() {
       balance = tokenBalance;
     }
 
-    if (balance) {
-      console.log("💰 BALANCE UPDATE:");
-      console.log("  Token:", fromToken.symbol, "(" + fromToken.address + ")");
-      console.log("  Balance (wei):", balance.value.toString());
-      console.log(
-        "  Balance (formatted):",
-        formatUnits(balance.value, balance.decimals),
-      );
-      console.log("  Decimals:", balance.decimals);
-    }
+    // Balance updated
 
     return balance;
   }, [fromToken, ethBalance, tokenBalance]);
@@ -139,7 +117,7 @@ export function useSwap() {
   });
 
   // Get amount out for exact amount in using real reserves
-  const { data: amountOut, refetch: refetchAmountOut } = useReadContract({
+  const { data: amountOut } = useReadContract({
     ...CONTRACTS.ROUTER,
     functionName: "getAmountOut",
     args:
@@ -188,71 +166,11 @@ export function useSwap() {
     },
   });
 
-  // Debug contract call
-  useEffect(() => {
-    if (fromAmount && fromToken && toToken && amountOut && reserves) {
-      console.log("📞 CONTRACT CALL (getAmountOut):");
-      console.log("  Router:", CONTRACTS.ROUTER.address);
-      console.log("  Function: getAmountOut");
-      // Determine correct reserve order for debug
-      const tokenAAddress = "0x5fbdb2315678afecb367f032d93f642f64180aa3";
-      const tokenBAddress = "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512";
-
-      let reserveIn, reserveOut;
-
-      if (fromToken.address.toLowerCase() === tokenAAddress.toLowerCase()) {
-        reserveIn = (reserves as bigint[])[0];
-        reserveOut = (reserves as bigint[])[1];
-        console.log("  Direction: TokenA -> TokenB");
-      } else if (
-        fromToken.address.toLowerCase() === tokenBAddress.toLowerCase()
-      ) {
-        reserveIn = (reserves as bigint[])[1];
-        reserveOut = (reserves as bigint[])[0];
-        console.log("  Direction: TokenB -> TokenA");
-      } else {
-        reserveIn = (reserves as bigint[])[0];
-        reserveOut = (reserves as bigint[])[1];
-        console.log("  Direction: Unknown (fallback)");
-      }
-
-      console.log("  Args:", [
-        parseUnits(fromAmount, fromToken.decimals).toString(),
-        reserveIn.toString(),
-        reserveOut.toString(),
-      ]);
-      console.log("  Result:", amountOut.toString());
-      console.log("");
-      console.log("🏦 PAIR RESERVES:");
-      console.log(
-        "  Reserve 0 (TokenA):",
-        formatUnits((reserves as bigint[])[0], 18),
-        "TokenA",
-      );
-      console.log(
-        "  Reserve 1 (TokenB):",
-        formatUnits((reserves as bigint[])[1], 18),
-        "TokenB",
-      );
-      console.log("  Block Timestamp:", (reserves as bigint[])[2].toString());
-    }
-  }, [fromAmount, fromToken, toToken, amountOut, reserves]);
+  // Contract call completed
 
   // Calculate quote
   useEffect(() => {
     if (fromAmount && fromToken && toToken && amountOut) {
-      console.log("📈 QUOTE CALCULATION:");
-      console.log("===================");
-      console.log(
-        "  From Token:",
-        fromToken.symbol,
-        "(" + fromToken.address + ")",
-      );
-      console.log("  To Token:", toToken.symbol, "(" + toToken.address + ")");
-      console.log("  Amount:", fromAmount, fromToken.symbol);
-      console.log("  Slippage:", slippage + "%");
-      console.log("  Amount Out (raw):", amountOut.toString());
-
       const fromAmountBN = parseFloat(fromAmount);
       const toAmountFormatted = formatUnits(
         amountOut as bigint,
@@ -318,28 +236,9 @@ export function useSwap() {
         slippage,
       };
 
-      console.log("  ✅ Quote Generated:");
-      console.log("    To Amount:", newQuote.toAmount, toToken.symbol);
-      console.log(
-        "    Rate:",
-        newQuote.rate,
-        toToken.symbol + "/" + fromToken.symbol,
-      );
-      console.log("    Price Impact:", newQuote.priceImpact.toFixed(2) + "%");
-      console.log("    Fee:", newQuote.fee + "%");
-      console.log(
-        "    Minimum Received:",
-        newQuote.minimumReceived,
-        toToken.symbol,
-      );
-      console.log("===================");
-
       setQuote(newQuote);
       setToAmount(toAmountFormatted);
     } else {
-      console.log(
-        "📈 QUOTE CALCULATION: No inputs provided or amountOut not available",
-      );
       setQuote(null);
       setToAmount("");
     }
@@ -385,34 +284,17 @@ export function useSwap() {
 
   // Validate swap
   const canSwap = useMemo(() => {
-    console.log("🔍 CAN SWAP VALIDATION:");
-    console.log("  isConnected:", isConnected);
-    console.log("  fromToken:", fromToken?.symbol);
-    console.log("  toToken:", toToken?.symbol);
-    console.log("  fromAmount:", fromAmount);
-    console.log("  quote:", !!quote);
-    console.log("  currentBalance:", !!currentBalance);
-    console.log("  needsApproval:", needsApproval);
-    console.log("  isApproved:", isApproved);
-    console.log("  ethBalance:", !!ethBalance);
-
     if (!isConnected || !fromToken || !toToken || !fromAmount || !quote) {
-      console.log("  ❌ Basic validation failed");
-
       return false;
     }
 
     const amount = parseFloat(fromAmount);
 
     if (amount <= 0) {
-      console.log("  ❌ Invalid amount");
-
       return false;
     }
 
     if (!currentBalance) {
-      console.log("  ❌ No current balance");
-
       return false;
     }
 
@@ -421,24 +303,16 @@ export function useSwap() {
     );
 
     if (amount > balanceInUnits) {
-      console.log("  ❌ Insufficient balance");
-
       return false;
     }
 
     // Check if approval is needed and not yet approved
     if (needsApproval && !isApproved) {
-      console.log("  ❌ Needs approval but not approved");
-      console.log("    - needsApproval:", needsApproval);
-      console.log("    - isApproved:", isApproved);
-
       return false;
     }
 
     // Check if user has enough ETH for gas fees
     if (!ethBalance) {
-      console.log("  ❌ No ETH balance");
-
       return false;
     }
 
@@ -450,12 +324,8 @@ export function useSwap() {
     const minEthForGas = 0.01;
 
     if (ethBalanceInUnits < minEthForGas) {
-      console.log("  ❌ Insufficient ETH for gas");
-
       return false;
     }
-
-    console.log("  ✅ All validations passed - can swap");
 
     return true;
   }, [
@@ -521,87 +391,7 @@ export function useSwap() {
       // Create path for swap
       const path = [fromToken.address as Address, toToken.address as Address];
 
-      // Debug logging
-      console.log("🔄 SWAP DEBUG INFO:");
-      console.log("==================");
-      console.log("📊 Swap Details:");
-      console.log(
-        "  From Token:",
-        fromToken.symbol,
-        "(" + fromToken.address + ")",
-      );
-      console.log("  To Token:", toToken.symbol, "(" + toToken.address + ")");
-      console.log("  From Amount:", fromAmount, fromToken.symbol);
-      console.log("  To Amount:", quote.toAmount, toToken.symbol);
-      console.log("  Amount In (wei):", amountIn.toString());
-      console.log("  Amount Out Min (wei):", amountOutMin.toString());
-      console.log("  Swap Path:", path);
-      console.log("  Recipient:", address);
-      console.log("  Deadline:", deadline, "(timestamp)");
-      console.log("  Slippage:", slippage + "%");
-      console.log("");
-      console.log("💰 Balance Info:");
-      console.log("  Token Balance:", balanceInUnits, fromToken.symbol);
-      console.log("  ETH Balance:", ethBalanceInUnits.toFixed(4), "ETH");
-      console.log("  Min ETH for Gas:", minEthForGas, "ETH");
-      console.log("");
-      console.log("📋 Quote Details:");
-      console.log(
-        "  Rate:",
-        quote.rate,
-        toToken.symbol + "/" + fromToken.symbol,
-      );
-      console.log("  Price Impact:", quote.priceImpact.toFixed(2) + "%");
-      console.log("  Fee:", quote.fee + "%");
-      console.log("  Minimum Received:", quote.minimumReceived, toToken.symbol);
-      console.log("");
-      console.log("🏭 Contract Info:");
-      console.log("  Router Address:", CONTRACTS.ROUTER.address);
-      console.log("  Factory Address:", CONTRACTS.FACTORY.address);
-      console.log("  Chain ID:", 5002);
-      console.log("");
-      console.log("⛽ Gas Configuration:");
-      console.log("  Gas Limit: 500,000");
-      console.log("  Gas Price: 1 gwei (1,000,000,000 wei)");
-      console.log("  Max Gas Cost:", (500000n * 1000000000n).toString(), "wei");
-      console.log(
-        "  Max Gas Cost (ETH):",
-        formatUnits(500000n * 1000000000n, 18),
-        "ETH",
-      );
-      console.log("");
-      console.log("🔍 Transaction Analysis:");
-      console.log("  User ETH Balance:", ethBalanceInUnits.toFixed(6), "ETH");
-      console.log(
-        "  Required Gas Cost:",
-        formatUnits(500000n * 1000000000n, 18),
-        "ETH",
-      );
-      console.log(
-        "  Sufficient Gas Funds:",
-        ethBalanceInUnits > parseFloat(formatUnits(500000n * 1000000000n, 18))
-          ? "✅ YES"
-          : "❌ NO",
-      );
-      console.log("  Transaction Value: 0 ETH (token swap)");
-      console.log("");
-      console.log("🔐 Token Approval Status:");
-      console.log("  Needs Approval:", needsApproval ? "✅ YES" : "❌ NO");
-      console.log("  Is Approved:", isApproved ? "✅ YES" : "❌ NO");
-      console.log("  Is Approving:", isApproving ? "⏳ YES" : "❌ NO");
-      if (allowance) {
-        console.log(
-          "  Current Allowance:",
-          formatUnits(allowance as bigint, fromToken.decimals),
-          fromToken.symbol,
-        );
-        console.log("  Required Amount:", fromAmount, fromToken.symbol);
-        console.log(
-          "  Sufficient Allowance:",
-          (allowance as bigint) >= amountIn ? "✅ YES" : "❌ NO",
-        );
-      }
-      console.log("==================");
+      // Execute swap transaction
 
       await writeContract({
         ...CONTRACTS.ROUTER,
@@ -611,18 +401,7 @@ export function useSwap() {
         gasPrice: 1000000000n, // 1 gwei
       });
     } catch (err: any) {
-      console.error("Swap failed:", err);
-
-      // Enhanced error logging for debugging
-      if (err.message) {
-        console.error("Error message:", err.message);
-      }
-      if (err.code) {
-        console.error("Error code:", err.code);
-      }
-      if (err.details) {
-        console.error("Error details:", err.details);
-      }
+      // Swap failed
 
       // Parse and handle specific error types
       let userFriendlyMessage = err.message || "Transaction failed";
@@ -698,8 +477,6 @@ export function useSwap() {
   useEffect(() => {
     if (error) {
       // Error occurred, loading states will be automatically reset by wagmi
-      console.log("Swap error:", error);
-
       // Show error toast
       addToast({
         title: "Transaction Failed",

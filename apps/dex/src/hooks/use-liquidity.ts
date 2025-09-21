@@ -164,6 +164,7 @@ export function useLiquidity() {
         const newLiquidity = Math.sqrt(
           parseFloat(tokenAAmount) * parseFloat(tokenBAmountFormatted),
         );
+
         shareOfPool = (newLiquidity / (totalLiquidity + newLiquidity)) * 100;
         liquidityTokens = newLiquidity.toFixed(6);
       }
@@ -255,6 +256,7 @@ export function useLiquidity() {
 
     // Reserve minimum ETH for gas (0.01 ETH should be enough for most transactions)
     const minEthForGas = 0.01;
+
     if (ethBalanceInUnits < minEthForGas) return false;
 
     return true;
@@ -333,18 +335,7 @@ export function useLiquidity() {
         ],
       });
     } catch (err: any) {
-      console.error("Add liquidity failed:", err);
-
-      // Enhanced error logging for debugging
-      if (err.message) {
-        console.error("Error message:", err.message);
-      }
-      if (err.code) {
-        console.error("Error code:", err.code);
-      }
-      if (err.details) {
-        console.error("Error details:", err.details);
-      }
+      // Add liquidity failed
 
       // Show error toast
       addToast({
@@ -374,37 +365,29 @@ export function useLiquidity() {
       // Show success toast
       addToast({
         title: "Liquidity Added Successfully!",
-        description: `Added ${tokenAAmount} ${tokenA?.symbol} and ${tokenBAmount} ${tokenB?.symbol} to the pool`,
+        description: "Liquidity added successfully!",
         color: "success",
         shouldShowTimeoutProgress: true,
       });
 
-      setTokenAAmount("");
-      setTokenBAmount("");
-      setQuote(null);
+      // Simple form reset - no complex logic
+      setTimeout(() => {
+        setTokenAAmount("");
+        setTokenBAmount("");
+        setQuote(null);
 
-      // Refresh balances
-      refetchEthBalance();
-      refetchTokenABalance();
-      refetchTokenBBalance();
+        // Refresh balances
+        refetchEthBalance?.();
+        refetchTokenABalance?.();
+        refetchTokenBBalance?.();
+      }, 100);
     }
-  }, [
-    isConfirmed,
-    refetchEthBalance,
-    refetchTokenABalance,
-    refetchTokenBBalance,
-    tokenAAmount,
-    tokenBAmount,
-    tokenA?.symbol,
-    tokenB?.symbol,
-  ]);
+  }, [isConfirmed]);
 
   // Reset loading states when error occurs or transaction is rejected
   useEffect(() => {
     if (error) {
       // Error occurred, loading states will be automatically reset by wagmi
-      console.log("Liquidity error:", error);
-
       // Show error toast
       addToast({
         title: "Transaction Failed",

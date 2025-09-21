@@ -32,7 +32,7 @@ export const Navbar = () => {
             <div className="h-8 w-8">
               <Image alt="Axiom Logo" height={32} src="/icon.png" width={32} />
             </div>
-            <p className="ml-1 text-xl font-bold text-white">Axiom Bridge</p>
+            <p className="ml-1 text-xl font-bold text-white">Axiom Swap</p>
           </NextLink>
         </NavbarBrand>
         <ul className="ml-2 hidden justify-start gap-4 text-white lg:flex">

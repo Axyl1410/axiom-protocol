@@ -62,14 +62,15 @@ export function TransactionStatus({
   };
 
   const config = getStatusConfig();
+
   if (!config) return null;
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
       className={`rounded-lg p-4 ${config.bgColor} ${className}`}
+      exit={{ opacity: 0, y: -10 }}
+      initial={{ opacity: 0, y: -10 }}
     >
       <div className="flex items-start gap-3">
         <div className={`flex-shrink-0 ${config.iconColor}`}>{config.icon}</div>
@@ -95,8 +96,8 @@ export function TransactionStatus({
 
           {status === "error" && onRetry && (
             <button
-              onClick={onRetry}
               className="mt-2 text-xs text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
+              onClick={onRetry}
             >
               Try Again
             </button>
@@ -117,9 +118,9 @@ export function LoadingIndicator({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       className={`flex items-center justify-center gap-2 p-4 ${className}`}
+      initial={{ opacity: 0 }}
     >
       <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
       <span className="text-sm text-gray-600 dark:text-gray-400">
@@ -142,9 +143,9 @@ export function ProgressBar({
       className={`h-2 w-full rounded-full bg-gray-200 dark:bg-gray-700 ${className}`}
     >
       <motion.div
+        animate={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
         className="h-2 rounded-full bg-blue-500"
         initial={{ width: 0 }}
-        animate={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
         transition={{ duration: 0.3, ease: "easeOut" }}
       />
     </div>

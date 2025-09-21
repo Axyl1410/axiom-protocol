@@ -43,7 +43,6 @@ export function useTransactionState(wagmiState: {
   useEffect(() => {
     if (error) {
       setLocalError(error);
-      console.log("Transaction error:", error);
     }
   }, [error]);
 

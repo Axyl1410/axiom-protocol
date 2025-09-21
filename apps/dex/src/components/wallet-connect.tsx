@@ -55,9 +55,9 @@ export default function WalletConnect() {
               if (chain.unsupported) {
                 return (
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     className="flex items-center gap-2"
+                    initial={{ opacity: 0, scale: 0.95 }}
                   >
                     <Button
                       color="danger"
@@ -78,14 +78,14 @@ export default function WalletConnect() {
 
               return (
                 <motion.div
-                  initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="flex items-center gap-2"
+                  initial={{ opacity: 0, y: -10 }}
                 >
                   <Button
+                    className="flex items-center gap-2"
                     size="sm"
                     variant="bordered"
-                    className="flex items-center gap-2"
                     onClick={openChainModal}
                   >
                     {chain.hasIcon && (
@@ -112,9 +112,9 @@ export default function WalletConnect() {
                   </Button>
 
                   <Button
+                    className="flex items-center gap-2"
                     size="sm"
                     variant="bordered"
-                    className="flex items-center gap-2"
                     onClick={openAccountModal}
                   >
                     <div className="h-2 w-2 rounded-full bg-green-500" />
