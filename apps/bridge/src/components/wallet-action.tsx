@@ -97,7 +97,7 @@ export default function WalletAction({
             <DrawerHeader className="flex flex-col gap-1">
               <h2 className="text-xl font-semibold">Wallet Manager</h2>
             </DrawerHeader>
-            <DrawerBody className="space-y-4">
+            <DrawerBody className="space-y-4 px-3 sm:px-6">
               {/* Wallet Info Section */}
               {account && (
                 <Card>

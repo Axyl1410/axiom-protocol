@@ -23,7 +23,9 @@ export const Navbar = () => {
             <div className="h-8 w-8">
               <Image alt="Axiom Logo" height={32} src="/icon.png" width={32} />
             </div>
-            <p className="ml-1 text-xl font-bold text-white">Axiom Bridge</p>
+            <p className="ml-1 hidden text-xl font-bold text-white sm:block">
+              Axiom Bridge
+            </p>
           </NextLink>
         </NavbarBrand>
       </NavbarContent>

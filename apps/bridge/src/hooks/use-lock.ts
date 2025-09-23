@@ -290,6 +290,10 @@ export function useLock({
           console.log("Lock transaction confirmed - refreshing balances");
         }
 
+        if (!selectedToken?.symbol || !amount) {
+          return;
+        }
+
         // Show success toast
         addToast({
           title: "Lock Successful!",
@@ -317,6 +321,10 @@ export function useLock({
       refreshAllowance();
       setIsLoading(false);
       setIsTransactionInProgress(false);
+
+      if (!selectedToken?.symbol) {
+        return;
+      }
 
       addToast({
         title: "Approval Successful!",

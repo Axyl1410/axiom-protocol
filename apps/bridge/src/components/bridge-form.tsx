@@ -28,15 +28,15 @@ function ChainIcon({
 }) {
   return (
     <div
-      className="flex h-6 w-6 items-center justify-center rounded-full"
+      className="flex h-8 w-8 items-center justify-center rounded-full"
       style={{ backgroundColor: chain.iconBackground }}
     >
       <Image
         alt={chain.name}
-        className="h-6 w-6 rounded-full object-contain"
-        height={16}
+        className="h-8 w-8 rounded-full object-cover"
+        height={24}
         src={chain.iconUrl}
-        width={16}
+        width={24}
       />
     </div>
   );
@@ -126,21 +126,26 @@ export default function BridgeForm() {
               }}
             >
               {/* Chain Selection */}
-              <motion.div layout className="flex items-center justify-between">
+              <motion.div
+                layout
+                className="mb-8 flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between"
+              >
                 <div className="flex-1">
-                  <p className="mb-2 block text-sm font-medium text-gray-500">
-                    From
-                  </p>
                   <div className="relative">
                     <Dropdown>
                       <DropdownTrigger>
                         <Button
-                          className="w-full justify-start border-1"
+                          className="h-14 w-full justify-start border-1"
                           variant="bordered"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-3">
                             <ChainIcon chain={fromChain} />
-                            {fromChain.name}
+                            <div className="flex flex-col items-start">
+                              <p className="block text-sm text-gray-500">
+                                From
+                              </p>
+                              {fromChain.name}
+                            </div>
                           </div>
                         </Button>
                       </DropdownTrigger>
@@ -165,10 +170,9 @@ export default function BridgeForm() {
                   </div>
                 </div>
 
-                <div className="mx-4 flex flex-col items-center justify-center">
+                <div className="m-2 flex items-center justify-center sm:m-0 sm:mx-4">
                   <Button
                     isIconOnly
-                    className="mb-2"
                     isDisabled={isSwitchingChain}
                     isLoading={isSwitchingChain}
                     size="sm"
@@ -180,19 +184,19 @@ export default function BridgeForm() {
                 </div>
 
                 <div className="flex-1">
-                  <p className="mb-2 block text-sm font-medium text-gray-500">
-                    To
-                  </p>
                   <div className="relative">
                     <Dropdown>
                       <DropdownTrigger>
                         <Button
-                          className="w-full justify-start"
+                          className="h-14 w-full justify-start"
                           variant="bordered"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-3">
                             <ChainIcon chain={toChain} />
-                            {toChain.name}
+                            <div className="flex flex-col items-start">
+                              <p className="block text-sm text-gray-500">To</p>
+                              {toChain.name}
+                            </div>
                           </div>
                         </Button>
                       </DropdownTrigger>
@@ -220,24 +224,25 @@ export default function BridgeForm() {
 
               {/* Token Selection and Amount Input - Same Row */}
               <motion.div layout>
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="block text-sm font-medium text-gray-500">
-                    Token
-                  </p>
-                  <span className="text-sm text-gray-500">
-                    My balance:{" "}
-                    {currentBalance
-                      ? formatBalance(
-                          currentBalance.value,
-                          currentBalance.decimals,
-                          2,
-                        )
-                      : "0"}
-                  </span>
+                <div className="mb-2 grid grid-cols-2 gap-4">
+                  <p className="block text-sm">Token</p>
+                  <div className="flex items-center justify-between">
+                    <p className="hidden text-sm sm:block">Amount</p>
+                    <span className="text-xs text-gray-500">
+                      My balance:{" "}
+                      {currentBalance
+                        ? formatBalance(
+                            currentBalance.value,
+                            currentBalance.decimals,
+                            2,
+                          )
+                        : "0"}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row">
                   {/* Token Selection */}
-                  <div className="flex-1">
+                  <div className="min-w-[140px] flex-1">
                     <Dropdown>
                       <DropdownTrigger>
                         <Button
@@ -272,7 +277,7 @@ export default function BridgeForm() {
                   </div>
 
                   {/* Amount Input */}
-                  <div className="flex-1">
+                  <div className="min-w-[140px] flex-1">
                     <Input
                       className="w-full"
                       endContent={
@@ -325,10 +330,7 @@ export default function BridgeForm() {
 
               {/* Recipient Address */}
               <motion.div layout>
-                <label
-                  className="mb-2 block text-sm font-medium text-gray-500"
-                  htmlFor="recipient-input"
-                >
+                <label className="mb-2 block text-sm" htmlFor="recipient-input">
                   Recipient address
                 </label>
                 <div className="flex">
@@ -518,7 +520,7 @@ export default function BridgeForm() {
                         <motion.div
                           key="confirmed"
                           animate={{ opacity: 1 }}
-                          className="mt-2 flex items-center gap-2"
+                          className="relative mt-2 flex items-center gap-2"
                           initial={{ opacity: 0 }}
                           transition={{
                             duration: 0.4,
@@ -527,14 +529,17 @@ export default function BridgeForm() {
                         >
                           <motion.div
                             animate={{ scale: 1 }}
-                            className="h-2 w-2 rounded-full bg-green-500"
+                            className="relative h-2 w-2 rounded-full bg-green-500"
                             initial={{ scale: 0 }}
                             transition={{
                               delay: 0.1,
                               duration: 0.3,
                               ease: "backOut",
                             }}
-                          />
+                          >
+                            {" "}
+                            <span className="absolute inset-0 inline-flex animate-ping rounded-full bg-green-500 opacity-75" />
+                          </motion.div>
                           <motion.p
                             animate={{ opacity: 1 }}
                             className="text-sm text-green-600 dark:text-green-400"

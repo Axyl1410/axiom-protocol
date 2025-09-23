@@ -293,10 +293,14 @@ export function useBurn({
           console.log("Burn transaction confirmed - refreshing balances");
         }
 
+        if (!selectedToken?.symbol || !amount) {
+          return;
+        }
+
         // Show success toast
         addToast({
           title: "Burn Successful!",
-          description: `Successfully burned ${amount} ${selectedToken?.symbol} on target chain`,
+          description: `Successfully burned ${amount} ${selectedToken.symbol} on target chain`,
           color: "success",
           shouldShowTimeoutProgress: true,
         });
@@ -321,9 +325,13 @@ export function useBurn({
       setIsLoading(false);
       setIsTransactionInProgress(false);
 
+      if (!selectedToken?.symbol) {
+        return;
+      }
+
       addToast({
         title: "Approval Successful!",
-        description: `Successfully approved ${selectedToken?.symbol} for burn bridge contract`,
+        description: `Successfully approved ${selectedToken.symbol} for burn bridge contract`,
         color: "success",
         shouldShowTimeoutProgress: true,
       });
