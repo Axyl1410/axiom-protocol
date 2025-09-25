@@ -300,6 +300,28 @@ export function useLiquidity() {
     isApprovedB,
   ]);
 
+  // Swap tokens positions
+  const handleSwapTokens = useCallback(() => {
+    if (!tokenA || !tokenB) return;
+
+    const tempToken = tokenA;
+    const tempAmount = tokenAAmount;
+
+    setTokenA(tokenB);
+    setTokenB(tempToken);
+    setTokenAAmount(tokenBAmount);
+    setTokenBAmount(tempAmount);
+  }, [
+    tokenA,
+    tokenB,
+    tokenAAmount,
+    tokenBAmount,
+    setTokenA,
+    setTokenB,
+    setTokenAAmount,
+    setTokenBAmount,
+  ]);
+
   // Approve all tokens at once
   const handleApproveAll = useCallback(async () => {
     if (!tokenA || !tokenB) return;
@@ -507,6 +529,7 @@ export function useLiquidity() {
     handleMaxTokenA,
     handleMaxTokenB,
     handleAddLiquidity,
+    handleSwapTokens,
     approveA,
     approveB,
     handleApproveAll,

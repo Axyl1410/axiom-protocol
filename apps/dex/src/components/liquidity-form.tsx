@@ -18,7 +18,7 @@ import {
   useDisclosure,
 } from "@heroui/modal";
 import { AnimatePresence, motion } from "framer-motion";
-import { Info, Plus, Settings, TrendingUp } from "lucide-react";
+import { ArrowUpDown, Info, Plus, Settings, TrendingUp } from "lucide-react";
 
 import { ApprovalButton } from "./approval-button";
 import { ApproveAllButton } from "./approve-all-button";
@@ -256,6 +256,7 @@ export default function LiquidityForm() {
     handleMaxTokenA,
     handleMaxTokenB,
     handleAddLiquidity,
+    handleSwapTokens,
     approveA,
     approveB,
     handleApproveAll,
@@ -388,11 +389,20 @@ export default function LiquidityForm() {
               </div>
             </div>
 
-            {/* Plus Icon */}
-            <div className="flex justify-center">
-              <div className="rounded-full bg-gray-100 p-2 dark:bg-gray-800">
-                <Plus className="h-4 w-4 text-gray-500" />
-              </div>
+            {/* Plus Icon with Swap Button */}
+            <div className="flex items-center justify-center gap-3">
+              <Button isIconOnly isDisabled size="sm" variant="light">
+                <Plus className="h-4 w-4" />
+              </Button>
+              <Button
+                isIconOnly
+                isDisabled={!tokenA || !tokenB}
+                size="sm"
+                variant="light"
+                onPress={handleSwapTokens}
+              >
+                <ArrowUpDown className="h-4 w-4" />
+              </Button>
             </div>
 
             {/* Token B */}
