@@ -320,7 +320,7 @@ export default function LiquidityForm() {
                   </span>
                 )}
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-row gap-2">
                 <div className="w-full sm:w-32">
                   <Dropdown>
                     <DropdownTrigger>
@@ -391,7 +391,7 @@ export default function LiquidityForm() {
 
             {/* Plus Icon with Swap Button */}
             <div className="flex items-center justify-center gap-3">
-              <Button isIconOnly isDisabled size="sm" variant="light">
+              <Button isDisabled isIconOnly size="sm" variant="light">
                 <Plus className="h-4 w-4" />
               </Button>
               <Button
@@ -420,7 +420,7 @@ export default function LiquidityForm() {
                   </span>
                 )}
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-row gap-2">
                 <div className="w-full sm:w-32">
                   <Dropdown>
                     <DropdownTrigger>

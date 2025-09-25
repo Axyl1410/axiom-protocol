@@ -90,12 +90,14 @@ export function useLockApproval({
         });
       }
       setAllowance(undefined);
+
       return;
     }
 
     // Skip native ETH
     if (token.address === "0x0000000000000000000000000000000000000000") {
       setAllowance(undefined);
+
       return;
     }
 
@@ -243,6 +245,7 @@ export function useLockApproval({
       return result;
     } catch (error) {
       console.error("Error checking lock approval:", error);
+
       return true;
     }
   }, [token, amount, address, allowance]);
@@ -258,6 +261,7 @@ export function useLockApproval({
         publicClient: !!publicClient,
         chainId: LOCK_CHAIN_ID,
       });
+
       return;
     }
 
@@ -315,6 +319,7 @@ export function useLockApproval({
 
       // Estimate gas first
       let gasEstimate: bigint | undefined;
+
       try {
         gasEstimate = await publicClient.estimateContractGas({
           address: token.address as `0x${string}`,

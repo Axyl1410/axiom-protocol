@@ -87,12 +87,14 @@ export function useBridgeApproval({
         });
       }
       setAllowance(undefined);
+
       return;
     }
 
     // Skip native ETH
     if (token.address === "0x0000000000000000000000000000000000000000") {
       setAllowance(undefined);
+
       return;
     }
 
@@ -218,6 +220,7 @@ export function useBridgeApproval({
       return result;
     } catch (error) {
       console.error("Error checking approval:", error);
+
       return true; // Assume approval needed on error
     }
   }, [token, amount, address, allowance]);
@@ -240,6 +243,7 @@ export function useBridgeApproval({
         publicClient: !!publicClient,
         chainId,
       });
+
       return;
     }
 
@@ -291,6 +295,7 @@ export function useBridgeApproval({
 
       // Estimate gas first to avoid MetaMask errors
       let gasEstimate: bigint | undefined;
+
       try {
         gasEstimate = await publicClient.estimateContractGas({
           address: token.address as `0x${string}`,

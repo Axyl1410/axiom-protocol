@@ -193,11 +193,13 @@ export function useLock({
       const baseAmount = BigInt(Math.floor(parseFloat(inputAmount)));
 
       let decimalMultiplier = BigInt(1);
+
       for (let i = 0; i < decimals; i++) {
         decimalMultiplier *= BigInt(10);
       }
 
       const amountRaw = baseAmount * decimalMultiplier;
+
       return amountRaw;
     },
     [],
@@ -269,6 +271,7 @@ export function useLock({
     };
 
     window.addEventListener("focus", handleFocus);
+
     return () => window.removeEventListener("focus", handleFocus);
   }, [resetWrite]);
 
@@ -383,6 +386,7 @@ export function useLock({
         color: "warning",
         shouldShowTimeoutProgress: true,
       });
+
       return;
     }
 
@@ -396,6 +400,7 @@ export function useLock({
           color: "warning",
           shouldShowTimeoutProgress: true,
         });
+
         return;
       }
     } catch {
@@ -405,6 +410,7 @@ export function useLock({
         color: "warning",
         shouldShowTimeoutProgress: true,
       });
+
       return;
     }
 
@@ -474,6 +480,7 @@ export function useLock({
         color: "warning",
         shouldShowTimeoutProgress: true,
       });
+
       return;
     }
 
@@ -495,6 +502,7 @@ export function useLock({
           amount,
           selectedToken.decimals,
         );
+
         if (amountBigInt > currentBalance.value) {
           issues.push(
             `Insufficient balance. Required: ${amount} ${selectedToken.symbol}, Available: ${formatUnits(currentBalance.value, currentBalance.decimals)}`,
@@ -512,6 +520,7 @@ export function useLock({
           amount,
           selectedToken.decimals,
         );
+
         if (amountBigInt <= currentBalance.value && needsApproval()) {
           issues.push("Token approval required");
         }
@@ -528,6 +537,7 @@ export function useLock({
         color: "warning",
         shouldShowTimeoutProgress: true,
       });
+
       return;
     }
 
@@ -579,6 +589,7 @@ export function useLock({
 
       // Estimate gas first
       let gasEstimate: bigint | undefined;
+
       try {
         if (!publicClient) {
           throw new Error("Public client not available");

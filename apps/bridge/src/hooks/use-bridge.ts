@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatUnits } from "viem";
 import { useAccount, useSwitchChain } from "wagmi";
+
 import { useBurn } from "./use-burn";
 import { useLock } from "./use-lock";
 
