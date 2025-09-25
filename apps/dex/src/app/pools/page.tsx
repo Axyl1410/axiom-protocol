@@ -9,7 +9,7 @@ import {
   DropdownTrigger,
 } from "@heroui/dropdown";
 import { Tooltip } from "@heroui/tooltip";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Copy, Info, Link as LinkIcon, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Address, formatUnits } from "viem";
@@ -150,7 +150,7 @@ export default function PoolPage() {
       initial={{ opacity: 0, y: 20 }}
       transition={{ duration: 0.3, ease: "easeOut" }}
     >
-      <Card className="mx-auto my-6 w-full max-w-2xl overflow-hidden py-4">
+      <Card className="mx-auto my-6 w-full max-w-2xl py-4">
         <CardHeader className="flex items-center justify-between px-4 pt-0 sm:px-6">
           <div>
             <h2 className="text-xl font-semibold">Pool Value</h2>
@@ -184,107 +184,137 @@ export default function PoolPage() {
           </div>
 
           {/* Pool details */}
-          <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900/60">
+          <motion.div
+            layout
+            className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900/60"
+          >
             <div className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-blue-500" />
               <span className="text-sm font-medium">Pool Details</span>
             </div>
 
-            {validPairAddress ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-gray-600 dark:text-gray-400">
-                    <div className="font-medium text-gray-700 dark:text-gray-300">
-                      Pair Address
+            <AnimatePresence mode="wait">
+              {validPairAddress ? (
+                <motion.div
+                  key="pool-details"
+                  animate={{ opacity: 1, height: "auto" }}
+                  className="space-y-3 overflow-hidden"
+                  exit={{ opacity: 0, height: 0 }}
+                  initial={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.25, ease: "easeOut" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-gray-600 dark:text-gray-400">
+                      <div className="font-medium text-gray-700 dark:text-gray-300">
+                        Pair Address
+                      </div>
+                      <div className="hidden truncate text-gray-500 md:block">
+                        {validPairAddress}
+                      </div>
+                      <div className="truncate text-gray-500 md:hidden">
+                        {validPairAddress.slice(0, 6) +
+                          "..." +
+                          validPairAddress.slice(-4)}
+                      </div>
                     </div>
-                    <div className="hidden truncate text-gray-500 md:block">
-                      {validPairAddress}
-                    </div>
-                    <div className="truncate text-gray-500 md:hidden">
-                      {validPairAddress.slice(0, 6) +
-                        "..." +
-                        validPairAddress.slice(-4)}
+                    <div className="flex items-center gap-2">
+                      <Tooltip content="Copy pair address">
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="light"
+                          onPress={handleCopy}
+                        >
+                          <Copy className="h-4 w-4" />
+                        </Button>
+                      </Tooltip>
+                      <Tooltip content="View on explorer">
+                        <Button isDisabled isIconOnly size="sm" variant="light">
+                          <LinkIcon className="h-4 w-4" />
+                        </Button>
+                      </Tooltip>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Tooltip content="Copy pair address">
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant="light"
-                        onPress={handleCopy}
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                    </Tooltip>
-                    <Tooltip content="View on explorer">
-                      <Button isDisabled isIconOnly size="sm" variant="light">
-                        <LinkIcon className="h-4 w-4" />
-                      </Button>
-                    </Tooltip>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <StatCard
+                      label={`Reserve ${tokenA?.symbol ?? "TokenA"}`}
+                      value={
+                        reserveA !== null && !Number.isNaN(reserveA)
+                          ? reserveA.toFixed(6)
+                          : null
+                      }
+                    />
+                    <StatCard
+                      label={`Reserve ${tokenB?.symbol ?? "TokenB"}`}
+                      value={
+                        reserveB !== null && !Number.isNaN(reserveB)
+                          ? reserveB.toFixed(6)
+                          : null
+                      }
+                    />
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <StatCard
-                    label={`Reserve ${tokenA?.symbol ?? "TokenA"}`}
-                    value={
-                      reserveA !== null && !Number.isNaN(reserveA)
-                        ? reserveA.toFixed(6)
-                        : null
-                    }
-                  />
-                  <StatCard
-                    label={`Reserve ${tokenB?.symbol ?? "TokenB"}`}
-                    value={
-                      reserveB !== null && !Number.isNaN(reserveB)
-                        ? reserveB.toFixed(6)
-                        : null
-                    }
-                  />
-                </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <StatCard
+                      label="Price"
+                      value={
+                        priceAinB !== null && tokenA && tokenB
+                          ? `1 ${tokenA.symbol} = ${priceAinB.toFixed(6)} ${tokenB.symbol}`
+                          : null
+                      }
+                    />
+                    <StatCard
+                      label="Inverse Price"
+                      value={
+                        priceBinA !== null && tokenA && tokenB
+                          ? `1 ${tokenB.symbol} = ${priceBinA.toFixed(6)} ${tokenA.symbol}`
+                          : null
+                      }
+                    />
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="pool-empty"
+                  animate={{ opacity: 1, height: "auto" }}
+                  className="overflow-hidden"
+                  exit={{ opacity: 0, height: 0 }}
+                  initial={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                >
+                  <div className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+                    <Info className="mt-0.5 h-4 w-4" />
+                    <span>
+                      {tokenA && tokenB
+                        ? "Pool does not exist for this pair."
+                        : "Select two tokens to view pool details."}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <StatCard
-                    label="Price"
-                    value={
-                      priceAinB !== null && tokenA && tokenB
-                        ? `1 ${tokenA.symbol} = ${priceAinB.toFixed(6)} ${tokenB.symbol}`
-                        : null
-                    }
-                  />
-                  <StatCard
-                    label="Inverse Price"
-                    value={
-                      priceBinA !== null && tokenA && tokenB
-                        ? `1 ${tokenB.symbol} = ${priceBinA.toFixed(6)} ${tokenA.symbol}`
-                        : null
-                    }
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
-                <Info className="mt-0.5 h-4 w-4" />
-                <span>
-                  {tokenA && tokenB
-                    ? "Pool does not exist for this pair."
-                    : "Select two tokens to view pool details."}
-                </span>
-              </div>
-            )}
-
-            {isLoading && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {[...Array(4)].map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-14 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800"
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+            <AnimatePresence>
+              {isLoading && (
+                <motion.div
+                  key="pool-loading"
+                  animate={{ opacity: 1, height: "auto" }}
+                  className="grid grid-cols-1 gap-3 overflow-hidden sm:grid-cols-2"
+                  exit={{ opacity: 0, height: 0 }}
+                  initial={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  {[...Array(4)].map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-14 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800"
+                    />
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
         </CardBody>
       </Card>
     </motion.div>
