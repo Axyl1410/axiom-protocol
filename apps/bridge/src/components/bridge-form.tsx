@@ -87,13 +87,6 @@ export default function BridgeForm() {
     }
   }, [operation, selectedToken, availableTokens, setSelectedToken]);
 
-  // Debug log for isSwitchingChain
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      console.log("Bridge form isSwitchingChain:", isSwitchingChain);
-    }
-  }, [isSwitchingChain]);
-
   return (
     <>
       {/* Loading screen for chain switching */}

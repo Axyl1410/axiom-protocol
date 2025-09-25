@@ -1,5 +1,5 @@
 {
-  "name": "next-app-template",
+  "name": "@pione-protocol/dex",
   "version": "0.0.1",
   "private": true,
   "scripts": {
