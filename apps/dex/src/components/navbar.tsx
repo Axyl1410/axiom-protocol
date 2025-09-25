@@ -7,9 +7,9 @@ import {
   NavbarItem,
   NavbarMenu,
   NavbarMenuItem,
+  NavbarMenuToggle,
 } from "@heroui/navbar";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { Link } from "lucide-react";
 import Image from "next/image";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
@@ -32,7 +32,9 @@ export const Navbar = () => {
             <div className="h-8 w-8">
               <Image alt="Axiom Logo" height={32} src="/icon.png" width={32} />
             </div>
-            <p className="ml-1 text-xl font-bold text-white">Axiom Swap</p>
+            <p className="ml-1 hidden text-xl font-bold text-white sm:block">
+              Axiom Swap
+            </p>
           </NextLink>
         </NavbarBrand>
         <ul className="ml-2 hidden justify-start gap-4 text-white lg:flex">
@@ -61,56 +63,59 @@ export const Navbar = () => {
         className="hidden basis-1/5 sm:flex sm:basis-full"
         justify="end"
       >
-        {/* <NavbarItem className="hidden sm:flex gap-2">
-          <Link isExternal aria-label="Twitter" href={siteConfig.links.twitter}>
-            <TwitterIcon className="text-default-500" />
-          </Link>
-          <Link isExternal aria-label="Discord" href={siteConfig.links.discord}>
-            <DiscordIcon className="text-default-500" />
-          </Link>
-          <Link isExternal aria-label="Github" href={siteConfig.links.github}>
-            <GithubIcon className="text-default-500" />
-          </Link>
-          <ThemeSwitch />
-        </NavbarItem>
-        <NavbarItem className="hidden lg:flex">{searchInput}</NavbarItem>
-        <NavbarItem className="hidden md:flex">
-          <Button
-            isExternal
-            as={Link}
-            className="text-sm font-normal text-default-600 bg-default-100"
-            href={siteConfig.links.sponsor}
-            startContent={<HeartFilledIcon className="text-danger" />}
-            variant="flat"
-          >
-            Sponsor
-          </Button>
-        </NavbarItem> */}
         <ConnectButton showBalance={false} />
       </NavbarContent>
 
-      <NavbarContent className="basis-1 pl-4 sm:hidden" justify="end">
-        <ConnectButton showBalance={false} />
-        {/* <NavbarMenuToggle />  */}
+      <NavbarContent
+        className="basis-1 pl-4 text-white sm:hidden"
+        justify="end"
+      >
+        <ConnectButton
+          accountStatus={{
+            smallScreen: "avatar",
+            largeScreen: "full",
+          }}
+          showBalance={false}
+        />
+        <NavbarMenuToggle />
       </NavbarContent>
 
       <NavbarMenu>
         <div className="mx-4 mt-2 flex flex-col gap-2">
+          {siteConfig.navItems.map((item) => {
+            const isActive = pathname === item.href;
+
+            return (
+              <NavbarMenuItem key={item.href}>
+                <NextLink
+                  className={`flex w-full items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-blue-500/20 text-blue-400"
+                      : "text-black/80 hover:bg-black/10 hover:text-black"
+                  }`}
+                  href={item.href}
+                >
+                  {item.label}
+                </NextLink>
+              </NavbarMenuItem>
+            );
+          })}
+
+          {/* Additional menu items */}
           {siteConfig.navMenuItems.map((item, index) => (
-            <NavbarMenuItem key={`${item}-${index}`}>
-              <Link
-                color={
+            <NavbarMenuItem key={`menu-${item.href}-${index}`}>
+              <NextLink
+                className={`flex w-full items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                   index === 2
-                    ? "primary"
+                    ? "text-blue-400 hover:bg-blue-500/20"
                     : index === siteConfig.navMenuItems.length - 1
-                      ? "danger"
-                      : "foreground"
-                }
-                href="#"
-                size="lg"
+                      ? "text-red-400 hover:bg-red-500/20"
+                      : "text-black/80 hover:bg-black/10 hover:text-black"
+                }`}
+                href={item.href}
               >
                 {item.label}
-              </Link>
+              </NextLink>
             </NavbarMenuItem>
           ))}
         </div>

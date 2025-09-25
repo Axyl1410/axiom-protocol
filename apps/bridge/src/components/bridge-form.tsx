@@ -128,7 +128,7 @@ export default function BridgeForm() {
               {/* Chain Selection */}
               <motion.div
                 layout
-                className="mb-8 flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between"
+                className="mb-4 flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex-1">
                   <div className="relative">
@@ -240,7 +240,7 @@ export default function BridgeForm() {
                     </span>
                   </div>
                 </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex flex-row flex-wrap gap-3">
                   {/* Token Selection */}
                   <div className="min-w-[140px] flex-1">
                     <Dropdown>
@@ -301,32 +301,6 @@ export default function BridgeForm() {
                   </div>
                 </div>
               </motion.div>
-
-              {/* Bridge Contract Info */}
-              {/* <motion.div layout>
-              <Card className="mt-4">
-                <CardHeader className="flex items-center gap-2 pb-2">
-                  <div className="h-2 w-2 rounded-full bg-blue-500" />
-                  <span className="text-sm font-medium">Bridge Contract</span>
-                </CardHeader>
-                <CardBody className="pt-0">
-                  <div className="font-mono text-xs break-all text-gray-600 dark:text-gray-400">
-                    {currentBridgeAddress}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <div
-                      className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
-                    />
-                    <div
-                      className={`absolute h-2 w-2 animate-ping rounded-full ${isPaused ? "bg-red-500" : "bg-green-500"}`}
-                    />
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {isPaused ? "Paused" : "Active"}
-                    </span>
-                  </div>
-                </CardBody>
-              </Card>
-            </motion.div> */}
 
               {/* Recipient Address */}
               <motion.div layout>

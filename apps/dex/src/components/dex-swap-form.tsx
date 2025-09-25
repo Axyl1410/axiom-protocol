@@ -288,14 +288,20 @@ export default function DexSwapForm() {
       }}
     >
       <Card className="mx-auto my-6 w-full max-w-lg py-4">
-        <CardHeader className="flex items-center justify-between px-6 pt-0">
+        <CardHeader className="flex items-center justify-between px-4 pt-0 sm:px-6">
           <h2 className="text-xl font-semibold">Swap</h2>
-          <Button isIconOnly size="sm" variant="light" onPress={onSlippageOpen}>
+          <Button
+            disabled
+            isIconOnly
+            size="sm"
+            variant="light"
+            onPress={onSlippageOpen}
+          >
             <Settings className="h-4 w-4" />
           </Button>
         </CardHeader>
 
-        <CardBody className="space-y-4 px-6">
+        <CardBody className="space-y-4 px-4 sm:px-6">
           {/* Container for smooth layout transitions */}
           <div className="space-y-4">
             {/* From Token */}
@@ -313,8 +319,8 @@ export default function DexSwapForm() {
                   </span>
                 )}
               </div>
-              <div className="flex gap-2">
-                <div className="w-32">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="w-full sm:w-32">
                   <Dropdown>
                     <DropdownTrigger>
                       <Button
@@ -341,7 +347,10 @@ export default function DexSwapForm() {
                       }
                     >
                       {availableTokens.map((token) => (
-                        <DropdownItem key={token.address}>
+                        <DropdownItem
+                          key={token.address}
+                          isDisabled={toToken?.address === token.address}
+                        >
                           <div className="flex items-center gap-2">
                             <TokenIcon token={token} />
                             <div>
@@ -394,8 +403,8 @@ export default function DexSwapForm() {
             {/* To Token */}
             <div className="space-y-2">
               <p className="text-sm font-medium text-gray-600">To</p>
-              <div className="flex gap-2">
-                <div className="w-32">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="w-full sm:w-32">
                   <Dropdown>
                     <DropdownTrigger>
                       <Button
@@ -422,7 +431,10 @@ export default function DexSwapForm() {
                       }
                     >
                       {availableTokens.map((token) => (
-                        <DropdownItem key={token.address}>
+                        <DropdownItem
+                          key={token.address}
+                          isDisabled={fromToken?.address === token.address}
+                        >
                           <div className="flex items-center gap-2">
                             <TokenIcon token={token} />
                             <div>
@@ -481,7 +493,7 @@ export default function DexSwapForm() {
                   </div>
                   <motion.div
                     animate={{ opacity: 1 }}
-                    className="grid grid-cols-2 gap-2 text-xs"
+                    className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2"
                     initial={{ opacity: 0 }}
                     transition={{ delay: 0.1, duration: 0.2 }}
                   >
