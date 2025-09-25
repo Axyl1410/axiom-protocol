@@ -20,6 +20,9 @@ import {
 import { AnimatePresence, motion } from "framer-motion";
 import { Info, Plus, Settings, TrendingUp } from "lucide-react";
 
+import { ApprovalButton } from "./approval-button";
+import { ApproveAllButton } from "./approve-all-button";
+
 import { useLiquidity } from "@/hooks/use-liquidity";
 import { formatBalance } from "@/lib/utils";
 
@@ -233,13 +236,18 @@ export default function LiquidityForm() {
     quote,
     currentTokenABalance,
     currentTokenBBalance,
-    isLoading,
     isPending,
     isConfirming,
     error,
     isConfirmed,
     canAddLiquidity,
     availableTokens,
+    needsApprovalA,
+    needsApprovalB,
+    isApprovingA,
+    isApprovingB,
+    isApprovedA,
+    isApprovedB,
     setTokenA,
     setTokenB,
     setTokenAAmount,
@@ -248,6 +256,9 @@ export default function LiquidityForm() {
     handleMaxTokenA,
     handleMaxTokenB,
     handleAddLiquidity,
+    approveA,
+    approveB,
+    handleApproveAll,
   } = useLiquidity();
 
   const {
@@ -336,7 +347,10 @@ export default function LiquidityForm() {
                       }
                     >
                       {availableTokens.map((token) => (
-                        <DropdownItem key={token.address}>
+                        <DropdownItem
+                          key={token.address}
+                          isDisabled={tokenB?.address === token.address}
+                        >
                           <div className="flex items-center gap-2">
                             <TokenIcon token={token} />
                             <div>
@@ -424,7 +438,10 @@ export default function LiquidityForm() {
                       }
                     >
                       {availableTokens.map((token) => (
-                        <DropdownItem key={token.address}>
+                        <DropdownItem
+                          key={token.address}
+                          isDisabled={tokenA?.address === token.address}
+                        >
                           <div className="flex items-center gap-2">
                             <TokenIcon token={token} />
                             <div>
@@ -600,57 +617,97 @@ export default function LiquidityForm() {
               </motion.div>
             )}
 
-            {/* Add Liquidity Button */}
-            <Button
-              className="w-full bg-gradient-to-r from-green-500 to-blue-600 py-3 font-semibold text-white"
-              color="primary"
-              isDisabled={!canAddLiquidity}
-              isLoading={isPending || isConfirming}
-              size="lg"
-              onPress={handleAddLiquidityClick}
-            >
-              {isPending ? (
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  Processing Transaction...
-                </div>
-              ) : isConfirming ? (
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 animate-pulse rounded-full bg-white/20" />
-                  Confirming Transaction...
-                </div>
-              ) : canAddLiquidity ? (
-                "Add Liquidity"
-              ) : !tokenA || !tokenB ? (
-                "Select both tokens"
-              ) : !tokenAAmount || !tokenBAmount ? (
-                "Enter amounts for both tokens"
-              ) : parseFloat(tokenAAmount) <= 0 ||
-                parseFloat(tokenBAmount) <= 0 ? (
-                "Enter valid amounts"
-              ) : !currentTokenABalance || !currentTokenBBalance ? (
-                "Loading balances..."
-              ) : parseFloat(tokenAAmount) >
-                  parseFloat(
-                    formatBalance(
-                      currentTokenABalance.value,
-                      currentTokenABalance.decimals,
-                      6,
-                    ),
-                  ) ||
-                parseFloat(tokenBAmount) >
-                  parseFloat(
-                    formatBalance(
-                      currentTokenBBalance.value,
-                      currentTokenBBalance.decimals,
-                      6,
-                    ),
-                  ) ? (
-                "Insufficient balance"
-              ) : (
-                "Add Liquidity"
-              )}
-            </Button>
+            {/* Conditional Button Display - Approval buttons or Add Liquidity button */}
+            <div className="space-y-2">
+              {/* Approve All Button - show when both tokens need approval */}
+              {needsApprovalA &&
+                !isApprovedA &&
+                needsApprovalB &&
+                !isApprovedB && (
+                  <ApproveAllButton
+                    isApproving={isApprovingA || isApprovingB}
+                    tokenASymbol={tokenA?.symbol || ""}
+                    tokenBSymbol={tokenB?.symbol || ""}
+                    onApproveAll={handleApproveAll}
+                  />
+                )}
+
+              {/* Individual Token Approvals - show only when one token needs approval */}
+              {/* Token A Approval - only show if B doesn't need approval or B is already approved */}
+              {needsApprovalA &&
+                !isApprovedA &&
+                (!needsApprovalB || isApprovedB) && (
+                  <ApprovalButton
+                    isApproving={isApprovingA}
+                    tokenSymbol={tokenA?.symbol || ""}
+                    onApprove={approveA}
+                  />
+                )}
+
+              {/* Token B Approval - only show if A doesn't need approval or A is already approved */}
+              {needsApprovalB &&
+                !isApprovedB &&
+                (!needsApprovalA || isApprovedA) && (
+                  <ApprovalButton
+                    isApproving={isApprovingB}
+                    tokenSymbol={tokenB?.symbol || ""}
+                    onApprove={approveB}
+                  />
+                )}
+
+              {/* Add Liquidity Button - only show when no approvals needed or all approved */}
+              {(!needsApprovalA || isApprovedA) &&
+                (!needsApprovalB || isApprovedB) && (
+                  <Button
+                    className="w-full bg-gradient-to-r from-green-500 to-blue-600 py-3 font-semibold text-white"
+                    color="primary"
+                    isDisabled={!canAddLiquidity}
+                    isLoading={isPending || isConfirming}
+                    size="lg"
+                    onPress={handleAddLiquidityClick}
+                  >
+                    {isPending ? (
+                      <div className="flex items-center gap-2">
+                        Processing Transaction...
+                      </div>
+                    ) : isConfirming ? (
+                      <div className="flex items-center gap-2">
+                        Confirming Transaction...
+                      </div>
+                    ) : canAddLiquidity ? (
+                      "Add Liquidity"
+                    ) : !tokenA || !tokenB ? (
+                      "Select both tokens"
+                    ) : !tokenAAmount || !tokenBAmount ? (
+                      "Enter amounts for both tokens"
+                    ) : parseFloat(tokenAAmount) <= 0 ||
+                      parseFloat(tokenBAmount) <= 0 ? (
+                      "Enter valid amounts"
+                    ) : !currentTokenABalance || !currentTokenBBalance ? (
+                      "Loading balances..."
+                    ) : parseFloat(tokenAAmount) >
+                        parseFloat(
+                          formatBalance(
+                            currentTokenABalance.value,
+                            currentTokenABalance.decimals,
+                            6,
+                          ),
+                        ) ||
+                      parseFloat(tokenBAmount) >
+                        parseFloat(
+                          formatBalance(
+                            currentTokenBBalance.value,
+                            currentTokenBBalance.decimals,
+                            6,
+                          ),
+                        ) ? (
+                      "Insufficient balance"
+                    ) : (
+                      "Add Liquidity"
+                    )}
+                  </Button>
+                )}
+            </div>
           </div>
         </CardBody>
       </Card>

@@ -6,7 +6,7 @@ import LiquidityForm from "@/components/liquidity-form";
 
 export default function LiquidityPage() {
   return (
-    <section className="flex flex-col items-center justify-center gap-8 py-8 md:py-10">
+    <section className="flex w-full flex-col items-center justify-center gap-8 py-8 md:py-10">
       <motion.div
         animate={{
           opacity: 1,

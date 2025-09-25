@@ -11,6 +11,8 @@ import {
   useWriteContract,
 } from "wagmi";
 
+import { useTokenApproval } from "./use-token-approval";
+
 import { CONTRACTS, TRADING_CONFIG } from "@/config/contracts";
 import { tokens } from "@/config/tokens";
 import { Token } from "@/types";
@@ -39,6 +41,24 @@ export function useLiquidity() {
   // Wait for transaction confirmation
   const { isLoading: isConfirming, isSuccess: isConfirmed } =
     useWaitForTransactionReceipt({ hash });
+
+  // Token approval for token A
+  const {
+    needsApproval: needsApprovalA,
+    isApproving: isApprovingA,
+    isApproved: isApprovedA,
+    approve: approveA,
+    resetApproval: resetApprovalA,
+  } = useTokenApproval(tokenA, tokenAAmount);
+
+  // Token approval for token B
+  const {
+    needsApproval: needsApprovalB,
+    isApproving: isApprovingB,
+    isApproved: isApprovedB,
+    approve: approveB,
+    resetApproval: resetApprovalB,
+  } = useTokenApproval(tokenB, tokenBAmount);
 
   // Get token A balance
   const { data: tokenABalance, refetch: refetchTokenABalance } = useBalance({
@@ -247,6 +267,10 @@ export function useLiquidity() {
 
     if (amountA > balanceAInUnits || amountB > balanceBInUnits) return false;
 
+    // Check if tokens need approval and are approved
+    if (needsApprovalA && !isApprovedA) return false;
+    if (needsApprovalB && !isApprovedB) return false;
+
     // Check if user has enough ETH for gas fees
     if (!ethBalance) return false;
 
@@ -270,6 +294,46 @@ export function useLiquidity() {
     currentTokenABalance,
     currentTokenBBalance,
     ethBalance,
+    needsApprovalA,
+    isApprovedA,
+    needsApprovalB,
+    isApprovedB,
+  ]);
+
+  // Approve all tokens at once
+  const handleApproveAll = useCallback(async () => {
+    if (!tokenA || !tokenB) return;
+
+    const promises = [];
+
+    // Add tokenA approval if needed
+    if (needsApprovalA && !isApprovedA) {
+      promises.push(approveA());
+    }
+
+    // Add tokenB approval if needed
+    if (needsApprovalB && !isApprovedB) {
+      promises.push(approveB());
+    }
+
+    // Execute all approvals in parallel
+    if (promises.length > 0) {
+      try {
+        await Promise.all(promises);
+      } catch (error) {
+        // Batch approval failed - individual functions will handle errors
+        // Individual approval functions will handle their own error toasts
+      }
+    }
+  }, [
+    tokenA,
+    tokenB,
+    needsApprovalA,
+    isApprovedA,
+    needsApprovalB,
+    isApprovedB,
+    approveA,
+    approveB,
   ]);
 
   // Execute add liquidity
@@ -376,13 +440,17 @@ export function useLiquidity() {
         setTokenBAmount("");
         setQuote(null);
 
+        // Reset approval states
+        resetApprovalA();
+        resetApprovalB();
+
         // Refresh balances
         refetchEthBalance?.();
         refetchTokenABalance?.();
         refetchTokenBBalance?.();
       }, 100);
     }
-  }, [isConfirmed]);
+  }, [isConfirmed, resetApprovalA, resetApprovalB]);
 
   // Reset loading states when error occurs or transaction is rejected
   useEffect(() => {
@@ -418,6 +486,14 @@ export function useLiquidity() {
     isConfirmed,
     error,
 
+    // Approval states
+    needsApprovalA,
+    needsApprovalB,
+    isApprovingA,
+    isApprovingB,
+    isApprovedA,
+    isApprovedB,
+
     // Computed
     canAddLiquidity,
     availableTokens: tokens,
@@ -431,5 +507,8 @@ export function useLiquidity() {
     handleMaxTokenA,
     handleMaxTokenB,
     handleAddLiquidity,
+    approveA,
+    approveB,
+    handleApproveAll,
   };
 }
