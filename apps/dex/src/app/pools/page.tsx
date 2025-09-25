@@ -127,8 +127,7 @@ export default function PoolPage() {
         priceBinA: null,
       };
     }
-    const r0 = reserves[0] as bigint;
-    const r1 = reserves[1] as bigint;
+    const [r0, r1] = reserves as readonly [bigint, bigint, bigint];
     const a = parseFloat(formatUnits(r0, tokenA.decimals));
     const b = parseFloat(formatUnits(r1, tokenB.decimals));
     const priceAB = a > 0 ? b / a : null;
@@ -165,7 +164,7 @@ export default function PoolPage() {
         </CardHeader>
         <CardBody className="space-y-5 px-4 sm:px-6">
           {/* Selectors - same row */}
-          <div className="flex gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
             <div className="flex-1">
               <TokenSelect
                 label="Token A"
@@ -198,8 +197,13 @@ export default function PoolPage() {
                     <div className="font-medium text-gray-700 dark:text-gray-300">
                       Pair Address
                     </div>
-                    <div className="truncate text-gray-500">
+                    <div className="hidden truncate text-gray-500 md:block">
                       {validPairAddress}
+                    </div>
+                    <div className="truncate text-gray-500 md:hidden">
+                      {validPairAddress.slice(0, 6) +
+                        "..." +
+                        validPairAddress.slice(-4)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

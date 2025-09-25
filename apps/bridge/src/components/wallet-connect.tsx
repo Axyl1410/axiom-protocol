@@ -64,7 +64,9 @@ export default function WalletConnect() {
                     type="button"
                     onPress={onOpen}
                   >
-                    {account.ensName || account.displayName}
+                    <p className="hidden sm:block">
+                      {account.ensName || account.displayName}
+                    </p>
                   </Button>
                 );
               })()}
