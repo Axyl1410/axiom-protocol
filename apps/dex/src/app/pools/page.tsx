@@ -150,7 +150,7 @@ export default function PoolPage() {
       initial={{ opacity: 0, y: 20 }}
       transition={{ duration: 0.3, ease: "easeOut" }}
     >
-      <Card className="mx-auto my-6 w-full max-w-2xl py-4">
+      <Card className="mx-auto my-6 w-full max-w-lg py-4">
         <CardHeader className="flex items-center justify-between px-4 pt-0 sm:px-6">
           <div>
             <h2 className="text-xl font-semibold">Pool Value</h2>
