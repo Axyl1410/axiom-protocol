@@ -1,53 +1,69 @@
-# Next.js & HeroUI Template
+# Pione Bridge App
 
-This is a template for creating applications using Next.js 14 (app directory) and HeroUI (v2).
+Cross-chain bridge UI to lock/burn and mint/release assets between networks.
 
-[Try it on CodeSandbox](https://githubbox.com/heroui-inc/heroui/next-app-template)
+## Features
 
-## Technologies Used
+- Select source/target chains
+- Choose token (ERC20 or wrapped)
+- Auto-detect operation: lock on source, burn on target
+- Recipient address validation and Self address shortcut
+- Approval flow when allowance is insufficient
+- Transaction status with pending/confirming/confirmed states
 
-- [Next.js 14](https://nextjs.org/docs/getting-started)
-- [HeroUI v2](https://heroui.com/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Tailwind Variants](https://tailwind-variants.org)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Framer Motion](https://www.framer.com/motion/)
-- [next-themes](https://github.com/pacocoursey/next-themes)
+## Tech Stack
 
-## How to Use
+- Next.js (App Router)
+- HeroUI + TailwindCSS
+- RainbowKit + Wagmi
 
-### Use the template with create-next-app
+## Environment
 
-To create a new project based on this template using `create-next-app`, run the following command:
+Create `.env.local` in `apps/bridge`:
 
-```bash
-npx create-next-app -e https://github.com/heroui-inc/next-app-template
+```env
+# WalletConnect / RainbowKit
+NEXT_PUBLIC_APP_ID=YOUR_WALLETCONNECT_PROJECT_ID
+
+# Local chains (example)
+NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID=5001
+NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID=5002
+NEXT_PUBLIC_LOCAL_SOURCE_RPC=http://127.0.0.1:8545
+NEXT_PUBLIC_LOCAL_TARGET_RPC=http://127.0.0.1:9545
+
+# Bridge contracts (fill with your deployments)
+# LOCK_BRIDGE_ADDRESS=0x...
+# BURN_BRIDGE_ADDRESS=0x...
 ```
 
-### Install dependencies
+## Scripts
 
-You can use one of them `npm`, `yarn`, `pnpm`, `bun`, Example using `npm`:
-
-```bash
-npm install
-```
-
-### Run the development server
+From repo root (recommended via turbo):
 
 ```bash
-npm run dev
+pnpm --filter @pione/bridge dev   # start dev server
+pnpm --filter @pione/bridge build # production build
+pnpm --filter @pione/bridge start # start production server
 ```
 
-### Setup pnpm (optional)
+## Key Files
 
-If you are using `pnpm`, you need to add the following code to your `.npmrc` file:
+- `src/hooks/use-bridge.ts`: Core bridge logic (chains, tokens, approvals, tx)
+- `src/components/bridge-form.tsx`: Main bridge UI
+- `src/config/abi.ts`: ABIs and contract addresses
 
-```bash
-public-hoist-pattern[]=*@heroui/*
-```
+## Troubleshooting
 
-After modifying the `.npmrc` file, you need to run `pnpm install` again to ensure that the dependencies are installed correctly.
+- Approve button missing: select ERC20 and ensure allowance < amount for the active bridge address
+- “Insufficient funds for gas * price + value”: fund the wallet on the active chain with native gas token
+- Wrong network: use wallet network switch
+
+## Related Repositories
+
+- Bridge Contracts: `https://github.com/Axyl1410/axiom-bridge-contract`
+- Relayer Service: `https://github.com/Axyl1410/axiom-relayer`
+- Validator Service: `https://github.com/Axyl1410/axiom-validator`
 
 ## License
 
-Licensed under the [MIT license](https://github.com/heroui-inc/next-app-template/blob/main/LICENSE).
+MIT

@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pione Dashboard App
 
-## Getting Started
+Monitoring dashboard for bridge transactions and monthly statistics.
 
-First, run the development server:
+## Features
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- Overview cards: total transfers, volume, success/failure
+- Monthly charts powered by the Stats API
+- Transfer history table with filtering (if enabled)
+
+## Tech Stack
+
+- Next.js (App Router)
+- TailwindCSS + HeroUI components
+
+## Environment
+
+Create `.env.local` in `apps/dashboard`:
+
+```env
+# Base URL for the Stats API
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Scripts
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+From repo root (recommended via turbo):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+pnpm --filter @pione/dashboard dev   # start dev server
+pnpm --filter @pione/dashboard build # production build
+pnpm --filter @pione/dashboard start # start production server
+```
 
-## Learn More
+## API Integration
 
-To learn more about Next.js, take a look at the following resources:
+This app consumes the internal Stats API from `apps/api`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- API docs: see `apps/api/docs/monthly-stats-api.md`
+- Typical endpoints (subject to change):
+  - `GET /stats/monthly` – monthly aggregates per chain/token
+  - `GET /transfer-history` – paginated transfer history
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Start the API locally:
 
-## Deploy on Vercel
+```bash
+pnpm --filter @pione/api dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Then run the dashboard with `NEXT_PUBLIC_API_BASE_URL` pointing to the API host.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Related Repositories
+
+- Bridge Contracts: `https://github.com/Axyl1410/axiom-bridge-contract`
+- Relayer Service: `https://github.com/Axyl1410/axiom-relayer`
+- Validator Service: `https://github.com/Axyl1410/axiom-validator`
+
+## License
+
+MIT

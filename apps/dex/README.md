@@ -1,53 +1,68 @@
-# Next.js & HeroUI Template
+# Pione DEX App
 
-This is a template for creating applications using Next.js 14 (app directory) and HeroUI (v2).
+AMM DEX UI for token swaps and liquidity management.
 
-[Try it on CodeSandbox](https://githubbox.com/heroui-inc/heroui/next-app-template)
+## Features
 
-## Technologies Used
+- Connect wallet and select token pair
+- Real-time quote: rate, price impact, minimum received
+- Slippage tolerance settings
+- Approval flow (for ERC20) and swap action (wire to router)
+- Provide/withdraw liquidity UI (optional)
 
-- [Next.js 14](https://nextjs.org/docs/getting-started)
-- [HeroUI v2](https://heroui.com/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Tailwind Variants](https://tailwind-variants.org)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Framer Motion](https://www.framer.com/motion/)
-- [next-themes](https://github.com/pacocoursey/next-themes)
+## Tech Stack
 
-## How to Use
+- Next.js (App Router)
+- HeroUI + TailwindCSS
+- RainbowKit + Wagmi
 
-### Use the template with create-next-app
+## Environment
 
-To create a new project based on this template using `create-next-app`, run the following command:
+Create `.env.local` in `apps/dex`:
 
-```bash
-npx create-next-app -e https://github.com/heroui-inc/next-app-template
+```env
+# WalletConnect / RainbowKit
+NEXT_PUBLIC_APP_ID=YOUR_WALLETCONNECT_PROJECT_ID
+
+# Local chains (example)
+NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID=5001
+NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID=5002
+NEXT_PUBLIC_LOCAL_SOURCE_RPC=http://127.0.0.1:8545
+NEXT_PUBLIC_LOCAL_TARGET_RPC=http://127.0.0.1:9545
+
+# (Optional) Router/Factory/Pair addresses for on-chain pricing & swaps
+# DEX_ROUTER_ADDRESS=0x...
+# DEX_FACTORY_ADDRESS=0x...
 ```
 
-### Install dependencies
+## Scripts
 
-You can use one of them `npm`, `yarn`, `pnpm`, `bun`, Example using `npm`:
-
-```bash
-npm install
-```
-
-### Run the development server
+From repo root (recommended via turbo):
 
 ```bash
-npm run dev
+pnpm --filter @pione/dex dev   # start dev server
+pnpm --filter @pione/dex build # production build
+pnpm --filter @pione/dex start # start production server
 ```
 
-### Setup pnpm (optional)
+## Key Files
 
-If you are using `pnpm`, you need to add the following code to your `.npmrc` file:
+- `src/components/dex-swap-form.tsx`: Main swap UI
+- `src/config/tokens.ts`: Token list and mock liquidity pools
+- `src/components/wallet-connect.tsx`: Wallet connect UI
 
-```bash
-public-hoist-pattern[]=*@heroui/*
-```
+## Notes
 
-After modifying the `.npmrc` file, you need to run `pnpm install` again to ensure that the dependencies are installed correctly.
+- The current UI supports mock pools and pricing. To use real pools, wire pricing and swap logic to contracts from `axiom-swap-contract` and provide proper addresses in env.
+- Ensure your wallet has native gas token on the selected chain.
+
+## Related Repositories
+
+- Swap (DEX) Contracts: `https://github.com/Axyl1410/axiom-swap-contract`
+- Bridge Contracts: `https://github.com/Axyl1410/axiom-bridge-contract`
+- Relayer Service: `https://github.com/Axyl1410/axiom-relayer`
+- Validator Service: `https://github.com/Axyl1410/axiom-validator`
 
 ## License
 
-Licensed under the [MIT license](https://github.com/heroui-inc/next-app-template/blob/main/LICENSE).
+MIT

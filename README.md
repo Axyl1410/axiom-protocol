@@ -1,135 +1,173 @@
-# Turborepo starter
+# Pione Protocol – Bridge and DEX Monorepo
 
-This Turborepo starter is maintained by the Turborepo core team.
+This repository contains the frontend apps and shared configuration for the Pione Protocol ecosystem:
 
-## Using this example
+- `apps/bridge`: Cross-chain bridge UI to lock/burn and mint/release assets between networks
+- `apps/dex`: AMM DEX UI for token swaps and liquidity management
+- `apps/dashboard`: Monitoring dashboard for bridge transactions and system health
+- `apps/api`: Stats API that powers the dashboard (aggregate counts, monthly stats, transfer history)
+- `packages/*`: Shared config and UI libraries
 
-Run the following command:
+Both apps are built with Next.js, HeroUI, RainbowKit, and Wagmi, using a Turborepo workspace.
 
-```sh
-npx create-turbo@latest
+## Architecture
+
+- Next.js App Router for both `bridge` and `dex`
+- RainbowKit + Wagmi for wallet connectivity and chain management
+- HeroUI (NextUI v2) for UI components
+- TailwindCSS for styling
+- Turborepo for task orchestration and caching
+
+## Related Repositories
+
+- Bridge Contracts: `https://github.com/Axyl1410/axiom-bridge-contract`
+- Swap (DEX) Contracts: `https://github.com/Axyl1410/axiom-swap-contract`
+- Relayer Service: `https://github.com/Axyl1410/axiom-relayer`
+- Validator Service: `https://github.com/Axyl1410/axiom-validator`
+
+## Apps
+
+### Bridge (`apps/bridge`)
+
+User flows:
+
+- Select source/target chains
+- Choose token (ERC20 or wrapped)
+- Lock on source or burn wrapped on target
+- Enter recipient address
+- Approve (when needed) and submit transaction
+
+Key files:
+
+- `src/hooks/use-bridge.ts`: Core bridge logic (chains, tokens, approvals, transactions)
+- `src/components/bridge-form.tsx`: Main bridge UI
+- `src/config/abi.ts`: ABIs and contract addresses
+
+### DEX (`apps/dex`)
+
+User flows:
+
+- Connect wallet and select token pair
+- Enter amount, see quote (rate, price impact, min received)
+- Configure slippage tolerance
+- Approve (when needed) and swap (AMM)
+- Provide/withdraw liquidity (UI components provided if enabled)
+
+Key files:
+
+- `src/components/dex-swap-form.tsx`: Main swap UI
+- `src/config/tokens.ts`: Token list and mock liquidity pools
+- `src/components/wallet-connect.tsx`: Wallet connect UI
+
+Note: On local/dev, parts of the DEX may run in mock mode unless contracts and addresses are configured. For production, wire to `axiom-swap-contract` deployments.
+
+### Dashboard (`apps/dashboard`)
+
+Purpose:
+
+- Visualize bridge transactions, volumes, and monthly stats
+- Consume the internal Stats API (`apps/api`)
+
+Run:
+
+```bash
+pnpm --filter @pione/dashboard dev
 ```
 
-## What's inside?
+Configure the API base via env:
 
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build
-yarn dlx turbo build
-pnpm exec turbo build
+```env
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
 ```
 
-You can build a specific package by using a [filter](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters):
+### Stats API (`apps/api`)
 
-```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build --filter=docs
+Purpose:
 
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-```
+- Provide bridge statistics and transfer history for the dashboard
+- Exposes endpoints for monthly stats and transfers
 
-### Develop
+Docs:
 
-To develop all apps and packages, run the following command:
+- See `apps/api/docs/monthly-stats-api.md` for request/response examples
 
-```
-cd my-turborepo
+Run:
 
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev
-yarn exec turbo dev
-pnpm exec turbo dev
+```bash
+pnpm --filter @pione/api dev
 ```
 
-You can develop a specific package by using a [filter](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters):
+## Getting Started
 
-```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev --filter=web
+Prerequisites:
 
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
+- Node.js 18+
+- pnpm (recommended)
 
-### Remote Caching
+Install dependencies:
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.com/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo login
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo login
-yarn exec turbo login
-pnpm exec turbo login
+```bash
+pnpm install
 ```
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
+Environment variables (examples):
 
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+Create `.env.local` in `apps/bridge` and `apps/dex` as needed:
 
+```env
+# WalletConnect / RainbowKit
+NEXT_PUBLIC_APP_ID=YOUR_WALLETCONNECT_PROJECT_ID
+
+# Local chains
+NEXT_PUBLIC_LOCAL_SOURCE_CHAIN_ID=5001
+NEXT_PUBLIC_LOCAL_TARGET_CHAIN_ID=5002
+NEXT_PUBLIC_LOCAL_SOURCE_RPC=http://127.0.0.1:8545
+NEXT_PUBLIC_LOCAL_TARGET_RPC=http://127.0.0.1:9545
+
+# (Bridge only) Contract addresses – adjust to your deployments
+# LOCK_BRIDGE_ADDRESS=0x...
+# BURN_BRIDGE_ADDRESS=0x...
 ```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo link
 
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo link
-yarn exec turbo link
-pnpm exec turbo link
+## Running
+
+Root dev (run all):
+
+```bash
+pnpm turbo dev
 ```
 
-## Useful Links
+Bridge app:
 
-Learn more about the power of Turborepo:
+```bash
+pnpm --filter @pione/bridge dev
+```
 
-- [Tasks](https://turborepo.com/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.com/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.com/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.com/docs/reference/configuration)
-- [CLI Usage](https://turborepo.com/docs/reference/command-line-reference)
+DEX app:
+
+```bash
+pnpm --filter @pione/dex dev
+```
+
+Build:
+
+```bash
+pnpm turbo build
+```
+
+## Development Notes
+
+- Use the provided `WalletProvider` and `Providers` in each app for consistent theming and wallet context
+- For approvals and on-chain actions, ensure you have test funds on the selected network and correct RPC URLs
+- The bridge UI mirrors production flow (approve → lock/burn → confirm). If you see errors like “Insufficient funds for gas \* price + value”, fund the wallet on the chain you’re transacting on
+- The DEX UI supports mock pools; wire to real pools/routers by replacing pricing/quote calls with on-chain reads
+
+## Troubleshooting
+
+- Approve button not showing: ensure ERC20 token is selected and allowance < amount for the active router/bridge address
+- “Insufficient funds for gas \* price + value”: fund the wallet with native gas token (e.g., ETH) on the current chain
+- Wrong network: use the network switch in the wallet connect UI
+
+## License
+
+MIT
